@@ -62,6 +62,7 @@ export const CONFIG = {
     bounce: 0.3,
     kick: 1.5,              // 触れたときに最低限はじく速さ
     weightStep: 0.22,       // 重さ1段あたりの差
+    toss: 9,                // 無敵の車に当たった車が、横へはじき出される速さ
   },
   slipstream: {
     near: 0.4, far: 11,     // 前の車との車間
@@ -185,7 +186,7 @@ export const CONFIG = {
     blueDodge: 0.06,        // 落ち始めのこの秒数前から当たるまでの間にキノコを使うと、よけられる
     orbitSpeed: 4.2,        // トリプルのこうら・バナナが車の周りを回る速さ(1秒の角度)
     squidTime: 1.05,        // イカが現れてからスミを吐くまで
-    throwSpeed: 24, throwRise: 17.5,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
+    throwSpeed: 20.5, throwRise: 21,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
     bombFuse: 2.7, bombRadius: 7.5,
     shotLife: 12, bananaLife: 60,
     looseLife: 8,           // サンダーで落ちた物が、ポンと消えるまでの時間

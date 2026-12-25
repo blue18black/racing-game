@@ -204,12 +204,21 @@ export class Race {
         const small = a.mini > 0 ? a : b;
         if (!small.mighty && (!judge || small.hit('flat'))) continue;
       }
+      // 無敵の車は、押し戻されも遅くもならずに突き抜ける。当たった車はスピンして横へはじき出される
+      if (a.mighty !== b.mighty) {
+        const [p, q] = a.mighty ? [a, b] : [b, a], sx = Math.cos(p.yaw), sz = -Math.sin(p.yaw);
+        const side = (q.x - p.x) * sx + (q.z - p.z) * sz < 0 ? -1 : 1, out = (q.vx * sx + q.vz * sz) * side;
+        if (!q.remote && out < C.toss) { q.vx += sx * side * (C.toss - out); q.vz += sz * side * (C.toss - out); }
+        if (judge && q.hit('spin')) {
+          const at = { power: C.toss, x: (a.x + b.x) / 2, y: a.y + 0.5, z: (a.z + b.z) / 2 };
+          p.emit('bump', at); q.emit('bump', { ...at, quiet: true });
+        }
+        continue;
+      }
       // 重い側ほど動かされない
       const share = b.weight / (a.weight + b.weight);
       if (!a.remote) { a.x -= dx * over * share; a.z -= dz * over * share; }
       if (!b.remote) { b.x += dx * over * (1 - share); b.z += dz * over * (1 - share); }
-      // 無敵の車に当たるとスピンする
-      if (judge) for (const [p, q] of [[a, b], [b, a]]) if (p.mighty && !q.mighty) q.hit('spin');
       const closing = (a.vx - b.vx) * dx + (a.vz - b.vz) * dz;
       if (closing <= 0) continue;
       const push = closing * (1 + C.bounce) + C.kick;

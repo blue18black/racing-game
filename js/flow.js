@@ -60,7 +60,7 @@ export class Flow {
   }
 
   soundSelect() {
-    this.ui.open('list sound', { art: true, title: 'おとの大きさ', back: () => this.modeSelect() }, volumeButtons(), h('button.go', { onclick: () => this.modeSelect() }, 'おわる'));
+    this.ui.open('list sound', { art: true, title: 'おとの大きさ', back: () => this.modeSelect() }, volumeButtons(), h('button.go', { onclick: () => this.modeSelect() }, 'とじる'));
   }
 
   classSelect() {

@@ -73,6 +73,7 @@ export class KartView {
     this.rocket.scale.setScalar(Math.max(0.95, Math.min(1.5, car.size.z / 2.4)));
     this.rocket.visible = false;
     this.body.add(this.rocket);
+    this.soot = 0;                     // スミで黒くなっている度合い
     this.shining = false; this.scale = 1; this.flat = 0; this.fxTime = 0;
     if (theme.lamps) this.group.add(this.beam = makeHeadlight(this.halfW, this.halfL));
     this.beamPower = 0;
@@ -219,6 +220,13 @@ export class KartView {
       }
     } else if (this.shining) for (const [m, old] of this.glow) { m.emissive.copy(old.color); m.emissiveIntensity = old.power; }
     this.shining = on;
+    // スミを受けたほかの車は、消えるまで真っ黒になる。自分の車は、画面のスミで分かるので変えない
+    const soot = k.ink > 0 && !on && k !== this.fx.karts?.[0] ? 1 : 0;
+    if (soot !== this.soot) {
+      this.soot = soot > this.soot ? Math.min(1, this.soot + dt * 12) : Math.max(0, this.soot - dt * 4);
+      for (const m of this.glow.keys()) { m.color.setScalar(1 - this.soot); m.envMapIntensity = (m.userData.env ??= m.envMapIntensity) * (1 - this.soot); }
+    }
+    for (const s of this.car.sirens) { s.mat.color.setHex(0x661111).multiplyScalar(1 - this.soot); if (this.soot) s.mat.emissiveIntensity *= 1 - this.soot; }
     const fly = k.bullet > 0;
     if (fly !== this.rocket.visible) {
       this.rocket.visible = fly; this.car.root.visible = !fly;
