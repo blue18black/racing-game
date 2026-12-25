@@ -240,7 +240,7 @@ export class ItemsView {
     const puff = this.trail > 1 / 40;
     if (puff) this.trail = 0;
     for (const s of items.shots) {
-      let { x, y, z, yaw } = s, rx = 0, rz = 0, size = 1;
+      let { x, y, z, yaw } = s, rx = 0, rz = 0, size = 1, tall = 1;
       if (s.held) {                                   // 構えている物は、画面に出ている車の位置に合わせる
         const v = views[s.owner.index], k = s.owner.kart, out = (k.reach + k.radius + 0.75);
         x = v.pos.x - Math.sin(v.yaw) * out; y = v.pos.y; z = v.pos.z - Math.cos(v.yaw) * out; yaw = v.yaw; size = 0.65;
@@ -252,14 +252,14 @@ export class ItemsView {
       const v = Math.hypot(s.vx, s.vz);
       if (s.type === 'banana') size *= 0.85 * (1 + Math.sin(time * 9 + s.age) * 0.03);
       if ((s.type === 'green' || s.type === 'red') && !s.held && !s.still) yaw = s.age * 13;
-      if (s.type === 'blue') { yaw = time * (s.phase === 'drop' ? 20 : 11); size = 1.3; if (s.phase === 'hover') y += Math.sin(time * 9) * 0.07; if (s.phase === 'drop') rx = 0.35; }
+      if (s.type === 'blue') { yaw = time * (s.phase === 'drop' || s.phase === 'lift' ? 22 : 11); size = 1.3; if (s.phase === 'lift' || s.phase === 'drop') tall = 1 + Math.max(-0.28, Math.min(0.4, Math.abs(s.vy) * (s.phase === 'lift' && s.vy < 0 ? -0.06 : 0.022))); if (s.phase === 'hover') y += Math.sin(time * 9) * 0.07; if (s.phase === 'drop') rx = 0.35; }
       if (s.type === 'bomb' && !s.held && !s.still) size *= 1 + Math.max(0, Math.sin(s.age * s.age * 9)) * 0.16;
       if (s.loose && s.still) {                         // 消える前に、ぷるぷる震えてふくらむ
         const u = Math.min(1, Math.max(0, 1 - (CONFIG.items.looseLife - s.age) / 0.9));
         size *= 1 + u * u * 0.45 + Math.sin(time * 38) * 0.1 * u; rz = Math.sin(time * 45) * 0.16 * u;
       }
       if (s.type === 'coin') this._put(this.coins, x, y + 0.7, z, 0, time * (s.still ? 3 : 11) + (s.id || 0), rz, size);
-      else this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size);
+      else this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size, tall);
       const ground = s.held || s.loc.y === undefined ? y : s.loc.y;
       if (y - ground < 7) this._put(this.shadows, x, ground + 0.04, z, 0, 0, 0, 0.5 * size);
       if (!puff || s.held || s.still) continue;
@@ -267,6 +267,7 @@ export class ItemsView {
       if (s.type === 'red') P.spawn(x, y + 0.6, z, 0, 0, 0, { color: 0xff8f6b, size: 0.28, life: 0.3, alpha: 0.6, kind: KIND.SMOKE });
       if (s.type === 'blue') P.spawn(x, y + 0.5, z, rnd() * 2, -1, rnd() * 2, { color: 0x73b4ff, size: 0.6, life: 0.35, kind: KIND.STAR });
       if (s.type === 'blue') for (let i = 0; i < 2; i++) this.fx.sparks.spawn(x, y + 0.1, z, rnd() * 9, 2 + Math.random() * 3, rnd() * 9, { color: 0x9fd0ff, life: 0.3 });
+      if (s.type === 'blue' && (s.phase === 'drop' || (s.phase === 'lift' && s.vy > 3))) for (let i = 0; i < 4; i++) P.spawn(x + rnd() * 0.7, y + 0.5 - s.vy * step * i * 0.4, z + rnd() * 0.7, s.vx * 0.9, 0, s.vz * 0.9, { color: 0x8fdcff, size: 0.75, life: 0.32, kind: KIND.GLOW });      // 跳び上がりと急降下の光の尾
       if (s.type === 'bomb') this.fx.sparks.spawn(x, y + 1.3, z, rnd() * 4 + s.vx * 0.5, 3, rnd() * 4 + s.vz * 0.5, { color: 0xffe07a, life: 0.25 });
       if (s.type === 'green' && v > 5) P.spawn(x, ground + 0.2, z, 0, 0.5, 0, { color: 0xf4f6fa, size: 0.3, life: 0.25, alpha: 0.5, grow: 1.5, kind: KIND.SMOKE });
     }

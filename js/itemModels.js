@@ -25,6 +25,7 @@ export async function loadItemModels(renderer, onLoad = () => {}) {
     try {
       const { scene } = await loadPacked(`${DIR}${id}.bin`);
       geometries[id] = bake(scene);
+      if (id === 'squid') shade(geometries[id]);
       if (id === 'green') geometries.red = bake(scene, RED);
     }
     catch (e) {
@@ -63,6 +64,18 @@ function bake(scene, recolor = []) {
     list.push(g);
   });
   return mergeGeometries(list);
+}
+
+/** 白いイカが平たく見えないように、下を向いた面と足のすき間に青い影の色を付ける */
+function shade(g) {
+  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, dark = new Color(0x7f93cf), v = new Color();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(c, i);
+    if (v.r < 0.9) continue;                                          // 黒い目はそのまま
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = n.getY(i), leg = Math.min(1, Math.max(0, (0.62 - y) * 4));
+    const gap = Math.abs(n.getX(i) * z - n.getZ(i) * x) / (Math.hypot(x, z) || 1);                                      // 隣の足のほうを向いた面
+    v.lerp(dark, Math.min(0.9, (1 - ny) * 0.2 + Math.max(0, -ny) * 0.7 + leg * gap * 0.55)).toArray(c.array, i * 3);
+  }
 }
 
 /** 映り込み用の小さなスタジオ。空と地面、上の照明 */

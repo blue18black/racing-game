@@ -325,7 +325,7 @@ export class Items {
     for (const b of this.shots) if (b !== s && !b.gone && b.type !== 'coin' && b.owner !== s.owner && Math.abs(b.y - s.y) < 1.6 && Math.hypot(b.x - s.x, b.z - s.z) < 1.2) { this._break(b); if (b.type === 'bomb') this._explode(b, I.bombRadius); }
   }
 
-  /** 1位の頭の上を飛び、少し上がってから落ちる。落ちる瞬間にキノコを使われると、置いていかれる */
+  /** 1位の頭の上を飛び、沈んでためてから高く跳び上がり、急降下する。落ちる瞬間にキノコを使われると、置いていかれる */
   _dive(dt, s) {
     const k = s.dive.kart;
     if (s.dive.laps.finished) { this._break(s); return; }
@@ -334,17 +334,18 @@ export class Items {
     const up = Math.min(1, s.fall / I.blueRise), lift = Math.min(1, Math.max(0, (s.fall - I.blueRise - I.blueWait) / I.blueLift)), fall = s.fall - I.blueRise - I.blueWait - I.blueLift, drop = Math.max(0, fall / I.blueDrop);
     s.phase = drop > 0 ? 'drop' : lift > 0 ? 'lift' : 'hover';
     if (s.fall <= dt) s.from = [s.x - k.x, s.y - k.y, s.z - k.z];
-    const top = I.blueHeight + I.blueLiftHeight, e = up * up * (3 - 2 * up), h = drop > 0 ? top - (top - 0.5) * drop * drop : I.blueHeight + I.blueLiftHeight * lift * (2 - lift);
+    const top = I.blueHeight + I.blueLiftHeight, e = up * up * (3 - 2 * up), jump = Math.max(0, (lift - 0.3) / 0.7), was = s.y;
+    const h = drop > 0 ? top - (top - 0.5) * drop ** 2.6 : I.blueHeight - I.blueDip * Math.sin(Math.PI * Math.min(1, lift / 0.3)) + I.blueLiftHeight * (1 - (1 - jump) ** 3);
     if (!s.miss && drop > 0 && k.mushroomAt !== undefined && this.time - k.mushroomAt <= fall + I.blueDodge) s.miss = { y: k.y, vx: k.vx * 0.3, vz: k.vz * 0.3 };
     if (s.miss) {
       s.x += s.miss.vx * dt; s.z += s.miss.vz * dt;
       const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
-      s.y = (l.void ? s.miss.y : l.y) + h;
+      s.y = (l.void ? s.miss.y : l.y) + h; s.vy = (s.y - was) / dt;
       if (drop >= 1) this._explode(s, I.blueRadius, null, s.dive);
       return;
     }
     s.x = k.x + s.from[0] * (1 - e); s.z = k.z + s.from[2] * (1 - e); s.y = k.y + s.from[1] * (1 - e) + h * e;
-    s.vx = k.vx; s.vz = k.vz; s.vy = 0;
+    s.vx = k.vx; s.vz = k.vz; s.vy = (s.y - was) / dt;
     this.track.locate(s.x, s.z, k.loc.i, s.loc);
     if (drop >= 1) this._explode(s, I.blueRadius, s.dive);
   }

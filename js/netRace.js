@@ -65,7 +65,7 @@ class MirrorItems extends Items {
     const p = s.sim;
     p.x += s.vx * dt; p.z += s.vz * dt;
     const l = this.track.locate(p.x, p.z, s.loc.i, s.loc);
-    if (s.type === 'blue') { if (s.phase === undefined && !l.void) p.y = l.y; return; }
+    if (s.type === 'blue') { if (s.phase !== undefined) p.y += s.vy * dt; else if (!l.void) p.y = l.y; return; }
     const ground = l.void ? -Infinity : l.y;
     if (p.y > ground + 0.1) { s.vy -= P.gravity * dt; p.y += s.vy * dt; }
     if (p.y < ground && p.y > ground - 2) { p.y = ground; s.vy = Math.max(0, s.vy); }
