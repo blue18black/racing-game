@@ -9,6 +9,7 @@ const KEYS = {
   // 3つの同時押しを受け付けないキーボードがあるので、ジャンプは複数のキーに割り当てる
   ShiftLeft: 'jump', ShiftRight: 'jump', KeyZ: 'jump', KeyX: 'jump',
   KeyE: 'item', KeyF: 'item', KeyC: 'item',
+  KeyM: 'rear',                                    // 押している間、後ろを見る
   Enter: 'ok', Escape: 'pause', KeyP: 'pause',
 };
 
@@ -21,7 +22,7 @@ const DIRS = ['up', 'down', 'left', 'right'];
 
 export class Input {
   constructor() {
-    this.state = { accel: false, brake: false, steer: 0, jump: false, jumpPressed: false, item: false, itemPressed: false, itemBack: false };
+    this.state = { accel: false, brake: false, steer: 0, jump: false, jumpPressed: false, item: false, itemPressed: false, itemBack: false, rear: false };
     this.keys = {};
     this.queue = new Set();         // このフレームで押された操作
     this.menu = new Set();          // このフレームで押された、画面を選ぶ操作
@@ -94,7 +95,7 @@ export class Input {
   }
 
   _gamepad() {
-    const out = { steer: 0, accel: false, brake: false, jump: false, item: false, down: false };
+    const out = { steer: 0, accel: false, brake: false, jump: false, item: false, down: false, rear: false };
     for (const p of navigator.getGamepads?.() || []) {
       if (!p || !p.connected) continue;
       const b = (i) => !!p.buttons[i]?.pressed;
@@ -102,7 +103,7 @@ export class Input {
       if (Math.abs(x) > dz) out.steer = Math.sign(x) * (Math.abs(x) - dz) / (1 - dz);
       if (b(14)) out.steer = -1;
       if (b(15)) out.steer = 1;
-      out.accel = b(0); out.brake = b(1) || b(2); out.jump = b(5) || b(7); out.item = b(4) || b(6) || b(3);
+      out.accel = b(0); out.brake = b(1) || b(2); out.jump = b(5) || b(7); out.item = b(4) || b(6) || b(3); out.rear = b(11);
       const now = { ok: b(0), jump: out.jump, item: out.item, pause: b(9) };
       // 画面の選択。倒したままにすると、少し待ってから続けて動く
       const y = p.axes[1] || 0;
@@ -130,6 +131,7 @@ export class Input {
     if (this.queue.has('jump') && !this.starting && !(this.hanging && t.used)) s.jumpPressed = true;   // 物理計算が受け取るまで残す
     s.item = this._down('item') || g.item || t.item;
     s.itemBack = t.back || g.down || this._down('down');
+    s.rear = this._down('rear') || g.rear;
     s.pedal = t.brake;                 // 画面のブレーキボタンは、いつでもブレーキ
     if (this.queue.has('item') && !this.starting) s.itemPressed = true;
     if (this.override) Object.assign(s, this.override(s));

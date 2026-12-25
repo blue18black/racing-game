@@ -1,13 +1,14 @@
 // Track(計算)とテーマ(色)から、コース全体の見た目を自動生成する。
 import {
   BufferGeometry, BufferAttribute, Color, Mesh, MeshLambertMaterial, MeshBasicMaterial, InstancedMesh,
-  Group, Matrix4, Quaternion, Vector3, SphereGeometry, PlaneGeometry, CircleGeometry, CanvasTexture,
+  Group, Matrix4, Quaternion, Vector3, SphereGeometry, PlaneGeometry, CircleGeometry, CanvasTexture, BoxGeometry, CylinderGeometry, ConeGeometry, TorusGeometry,
   Points, ShaderMaterial, AdditiveBlending, SRGBColorSpace, RepeatWrapping, BackSide, DoubleSide, Fog, HemisphereLight, DirectionalLight,
 } from 'three';
 import { EDGE_DROP, CURB_WIDTH } from './track.js';
 import { PROPS } from './props.js';
 import { FINE } from './models.js';
-import { atDetail, noise3 } from './shapes.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { atDetail, noise3, part } from './shapes.js';
 import { Surfaces } from './surface.js';
 
 const AREA = FINE ? 85 : 140;                      // 飾りをまとめて描く区画の大きさ
@@ -56,7 +57,8 @@ export function buildTrackScene(scene, track, theme) {
   root.add(new HemisphereLight(L.sky, L.ground, L.ambient), sun, sun.target);
   const grass = [], surfaces = new Surfaces(), kind = theme.ground || 'grass';
 
-  root.add(makeSky(theme), makeRoad(track, theme, surfaces, kind), makeFence(track, theme));
+  root.add(makeSky(theme), makeRoad(track, theme, surfaces, kind));
+  if (!FINE) root.add(makeFence(track, theme));
   if (theme.sunDisc) root.add(makeSunDisc(theme));
   const terrain = makeTerrain(track, theme, rand, surfaces.ground(kind));
   root.add(terrain.mesh, makeWater(track, theme, surfaces));
@@ -71,7 +73,9 @@ export function buildTrackScene(scene, track, theme) {
   if (track.def.bridges) root.add(makePillars(track, theme, terrain));
   const panels = makePanels(track);
   root.add(panels.group);
-  const lods = [], spinners = placeProps(root, track, theme, terrain, rand, lods);
+  const lods = [];
+  if (FINE) root.add(makeRichFence(track, theme, lods));
+  const spinners = placeProps(root, track, theme, terrain, rand, lods);
 
   root.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   scene.add(root);
@@ -104,7 +108,7 @@ function castShadows(sun, track, dir) {
 
 /** 道ばたに草を生やす場所 */
 function tuftSpots(track, theme, terrain) {
-  const rand = seededRandom(77), out = [], per = (theme.tufts ?? 1) * (FINE ? 11 : 2.5), low = new Color(theme.terrain.low), mid = new Color(theme.terrain.mid);
+  const rand = seededRandom(77), out = [], per = (theme.tufts ?? 1) * (FINE ? 16 : 2.5), low = new Color(theme.terrain.low), mid = new Color(theme.terrain.mid);
   for (let s = 0; s < track.length; s += 1 / per) {
     const side = rand() < 0.5 ? -1 : 1, p = track.pointAt(s), sh = (side < 0 ? track.shL : track.shR)[p.i];
     if (track.bridge[p.i] || (side < 0 ? track.edgeL : track.edgeR)[p.i] === EDGE_DROP) continue;
@@ -245,6 +249,7 @@ function makeWater(track, theme, surfaces) {
 }
 
 // ---------- 路面 ----------
+const CURB = [[0, 0], [0.12, 0.05], [0.35, 0.08], [0.65, 0.08], [0.88, 0.05], [1, 0]];             // 縁石の断面 [横の位置, 高さ]
 function makeRoad(track, theme, surfaces, kind) {
   const b = new QuadBuilder(), soil = new QuadBuilder();
   const { count } = track;
@@ -261,7 +266,10 @@ function makeRoad(track, theme, surfaces, kind) {
       const pair = (o0, o1, i0, i1, color, to = b) => (side < 0
         ? strip(i, j, -o0, -i0, -o1, -i1, color, to) : strip(i, j, i0, o0, i1, o1, color, to));
       pair(h0 + sh[i], h1 + sh[j], h0 + CW, h1 + CW, off, soil);
-      pair(h0 + CW, h1 + CW, h0, h1, curb);
+      if (FINE) for (let k = 0; k < CURB.length - 1; k++) {            // 少し盛り上がった縁石
+        const [u0, y0] = CURB[k], [u1, y1] = CURB[k + 1], a = at(i, side * (h0 + CW * u0), y0), q = at(i, side * (h0 + CW * u1), y1), c = at(j, side * (h1 + CW * u1), y1), d = at(j, side * (h1 + CW * u0), y0);
+        if (side > 0) b.quad(a, q, c, d, curb); else b.quad(q, a, d, c, curb);
+      } else pair(h0 + CW, h1 + CW, h0, h1, curb);
       pair(h0, h1, h0 - LW, h1 - LW, theme.line);
       // 側面(崖)
       const bridge = track.bridge[i], depth = bridge ? 1.5 : drop ? 14 : 5;
@@ -316,6 +324,47 @@ function makeFence(track, theme) {
     }
   }
   return cast(b.build(), new (theme.fence.glow ? MeshBasicMaterial : MeshLambertMaterial)({ vertexColors: true, side: DoubleSide }));
+}
+
+/** 丸みのある手すりと、頭の付いた支柱 */
+function makeRichFence(track, theme, lods) {
+  const group = new Group(), { count } = track, K = 10, pos = [], idx = [], cells = new Map(), glow = theme.fence.glow;
+  const mat = (o) => new (glow ? MeshBasicMaterial : MeshLambertMaterial)(o);
+  for (const side of [-1, 1]) {
+    const sh = side < 0 ? track.shL : track.shR, edge = side < 0 ? track.edgeL : track.edgeR;
+    const out = (i, dd) => { const d = side * (track.hw[i] + sh[i] + dd); return [track.px[i] + track.rx[i] * d, track.pz[i] + track.rz[i] * d]; };
+    for (const y of [0.5, 1]) for (let i = 0, last = -1; i <= count; i++) {
+      const n = i % count;
+      if (edge[n] === EDGE_DROP && edge[(n + count - 1) % count] === EDGE_DROP) { last = -1; continue; }
+      const start = pos.length / 3;
+      for (let k = 0; k < K; k++) {
+        const a = (k / K) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), [x, z] = out(n, 0.05 + Math.sign(c) * Math.abs(c) ** 0.6 * 0.07);
+        pos.push(x, track.py[n] + y + Math.sign(s) * Math.abs(s) ** 0.6 * 0.135, z);
+      }
+      if (last >= 0) for (let k = 0; k < K; k++) { const l = (k + 1) % K, A = last + k, B = last + l, C = start + l, D = start + k; if (side > 0) idx.push(A, B, C, A, C, D); else idx.push(A, C, B, A, D, C); }
+      last = edge[n] === EDGE_DROP ? -1 : start;
+    }
+    for (let i = 0; i < count; i += 2) {
+      if (edge[i] === EDGE_DROP) continue;
+      const [x, z] = out(i, 0.05), key = `${Math.floor(x / AREA)},${Math.floor(z / AREA)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(new Matrix4().makeRotationY(Math.atan2(track.tx[i], track.tz[i])).setPosition(x, track.py[i], z));
+    }
+  }
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g.computeVertexNormals();
+  group.add(cast(g, mat({ color: theme.fence.rail })));
+  const { post, rail } = theme.fence, dark = new Color(post).multiplyScalar(0.85), cyl = (a, b, h) => new CylinderGeometry(a, b, h, 8);
+  const make = () => mergeGeometries([
+    part(cyl(0.13, 0.15, 1.5), post, [0, 0.55, 0]), part(cyl(0.2, 0.24, 0.16), dark, [0, 0.08, 0]), part(cyl(0.19, 0.19, 0.08), dark, [0, 1.3, 0]), part(new SphereGeometry(0.19, 8, 6), post, [0, 1.4, 0], [0, 0, 0], [1, 0.8, 1]),
+    ...[0.5, 1].flatMap((y) => [part(new BoxGeometry(0.34, 0.36, 0.2), dark, [0, y, 0]), ...[-1, 1].map((s) => part(new SphereGeometry(0.045, 6, 4), rail, [s * 0.18, y, 0]))])]);
+  const near = atDetail(2, make), far = atDetail(1, make), paint = mat({ vertexColors: true });
+  for (const list of cells.values()) {
+    const m = new InstancedMesh(far, paint, list.length);
+    list.forEach((o, i) => m.setMatrixAt(i, o));
+    m.computeBoundingSphere(); m.castShadow = true;
+    group.add(m); lods.push({ mesh: m, near, far, reach: 40 });
+  }
+  return group;
 }
 
 // ---------- 地形 ----------
@@ -380,7 +429,7 @@ function makeTerrain(track, theme, rand, material) {
     return Math.min(high, Math.max(low, h)) + (k ? k * (noise(x / 6.3, z / 6.3) - 0.5) * T.hill * 0.07 : 0);
   };
 
-  const SUB = FINE ? 3 : 2, step = CELL / SUB, mx = (nx - 1) * SUB + 1, mz = (nz - 1) * SUB + 1;
+  const SUB = FINE ? 4 : 2, step = CELL / SUB, mx = (nx - 1) * SUB + 1, mz = (nz - 1) * SUB + 1;
   const pos = new Float32Array(mx * mz * 3), colr = new Float32Array(mx * mz * 3), idx = [];
   const low = new Color(T.low), midc = new Color(T.mid), high = new Color(T.high), rock = new Color(theme.cliff), c = new Color();
   for (let iz = 0; iz < mz; iz++) for (let ix = 0; ix < mx; ix++) { const x = x0 + ix * step, z = z0 + iz * step; pos.set([x, heightAt(x, z), z], (iz * mx + ix) * 3); }
@@ -433,7 +482,8 @@ function makeStart(track, theme) {
     box(s * w, 7.3, 0, 1.4, 0.6, 1.4, 0xffc53d);
   }
   box(0, 8.6, 0, w * 2 + 2, 2.4, 0.7, board);
-  const gate = cast(g.build(), new MeshLambertMaterial({ vertexColors: true }));
+  const gate = cast(FINE ? richGate(w, postA, postB, board) : g.build(), new MeshLambertMaterial({ vertexColors: true }));
+  if (FINE) group.add(gateBulbs(w));
   const banner = canvasTexture(1024, 128, (c) => {
     c.fillStyle = boardCss; c.fillRect(0, 0, 1024, 128);
     for (let i = 0; i < 4; i++) for (const x of [0, 1024 - 128]) for (let r = 0; r < 4; r++) {
@@ -453,6 +503,39 @@ function makeStart(track, theme) {
   return group;
 }
 
+/** 骨組み、帯、旗のあるスタートゲート */
+function richGate(w, a, b, board) {
+  const gold = 0xffc53d, steel = 0x8e9ab4, dark = 0x39435c, cyl = (p, q, h) => new CylinderGeometry(p, q, h, 8), p = [];
+  const rod = (x0, y0, x1, y1, z, r, c) => p.push(part(cyl(r, r, Math.hypot(x1 - x0, y1 - y0)), c, [(x0 + x1) / 2, (y0 + y1) / 2, z], [0, 0, -Math.atan2(x1 - x0, y1 - y0)]));
+  return atDetail(2, () => {
+    for (const s of [-1, 1]) {
+      p.push(part(new BoxGeometry(2.3, 0.7, 2.3), dark, [s * w, 0.2, 0]), part(new BoxGeometry(1.8, 0.4, 1.8), gold, [s * w, 0.72, 0]));
+      for (const x of [-0.95, 0.95]) for (const z of [-0.95, 0.95]) p.push(part(new SphereGeometry(0.1, 8, 6), steel, [s * w + x, 0.56, z]));
+      for (let k = 0; k < 7; k++) p.push(part(cyl(0.52, 0.52, 0.94), k & 1 ? b : a, [s * w, 1.3 + k * 0.94, 0]), part(new TorusGeometry(0.53, 0.055, 6, 20), steel, [s * w, 1.77 + k * 0.94, 0], [Math.PI / 2, 0, 0]));
+      p.push(part(cyl(0.95, 0.6, 0.5), gold, [s * w, 7.55, 0]), part(new BoxGeometry(1.9, 0.3, 1.5), dark, [s * w, 7.3 + 0.62, 0]));
+      p.push(part(new SphereGeometry(0.62, 10, 8), gold, [s * (w + 0.5), 10.75, 0]), part(new ConeGeometry(0.2, 0.9, 8), gold, [s * (w + 0.5), 11.6, 0]), part(cyl(0.5, 0.7, 0.5), dark, [s * (w + 0.5), 10.1, 0]));
+      for (const z of [-0.42, 0.42]) rod(s * w, 5.2, s * (w - 2.6), 7.6, z, 0.11, steel);
+    }
+    p.push(part(new BoxGeometry(w * 2 + 2, 2.4, 0.7), board, [0, 8.6, 0]));
+    for (const y of [7.35, 9.85]) for (const z of [-0.36, 0.36]) p.push(part(cyl(0.13, 0.13, w * 2 + 2.2), gold, [0, y, z], [0, 0, Math.PI / 2]));
+    const top = 11, n = Math.round(w * 0.9);                       // 看板の上の骨組みと旗
+    rod(-w, top, w, top, 0, 0.1, steel);
+    for (let i = 0; i < n * 2; i++) { const x = -w + (i * w) / n, y = i & 1; rod(x, y ? top : 9.9, x + w / n, y ? 9.9 : top, 0, 0.06, steel); }
+    for (let i = 0; i <= 8; i++) {
+      const x = -w * 0.88 + (i * w * 1.76) / 8, c = [a, 0xffffff, gold, b][i % 4];
+      p.push(part(cyl(0.04, 0.04, 1.5), dark, [x, top + 0.7, 0]), part(new ConeGeometry(0.36, 1, 3), c, [x + 0.46, top + 1.1, 0], [0, 0, -Math.PI / 2], [1, 1, 0.12]), part(new SphereGeometry(0.08, 8, 6), gold, [x, top + 1.48, 0]));
+    }
+    return mergeGeometries(p);
+  });
+}
+/** ゲートの電球 */
+function gateBulbs(w) {
+  const n = Math.round(w * 1.7), m = new Matrix4(), g = new InstancedMesh(new SphereGeometry(0.12, 10, 8), new MeshBasicMaterial(), (n + 1) * 4), c = new Color();
+  let k = 0;
+  for (let i = 0; i <= n; i++) for (const y of [7.35, 9.85]) for (const z of [-0.5, 0.5]) { g.setMatrixAt(k, m.makeTranslation(-w - 0.8 + (i * (w * 2 + 1.6)) / n, y, z)); g.setColorAt(k++, c.set(i & 1 ? 0xfff6c8 : 0xffe07a)); }
+  return g;
+}
+
 // ---------- 急カーブの矢印看板(自動) ----------
 function makeSigns(track) {
   const spots = [];
@@ -470,7 +553,8 @@ function makeSigns(track) {
     c.fillStyle = '#ff4b4b';
     c.beginPath(); c.moveTo(28, 16); c.lineTo(66, 16); c.lineTo(108, 64); c.lineTo(66, 112); c.lineTo(28, 112); c.lineTo(68, 64); c.fill();
   });
-  const group = new Group();
+  const group = new Group(), paint = FINE && new MeshLambertMaterial({ vertexColors: true });
+  let frame = null;
   const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0);
   for (const right of [true, false]) {
     const list = spots.filter((s) => s.right === right);
@@ -485,9 +569,22 @@ function makeSigns(track) {
     });
     mesh.computeBoundingSphere();
     group.add(mesh);
+    if (FINE) {                                                    // 枠と脚
+      const body = new InstancedMesh(frame ||= signFrame(), paint, list.length);
+      body.instanceMatrix.copy(mesh.instanceMatrix); body.computeBoundingSphere(); body.castShadow = true;
+      group.add(body);
+    }
   }
   return group;
 }
+
+const signFrame = () => atDetail(2, () => {
+  const c = 0x3b4560, s = 0xdfe6f2, p = [part(new BoxGeometry(2.7, 2.1, 0.2), c, [0, 0, -0.13])];
+  for (const y of [-1.06, 1.06]) p.push(part(new CylinderGeometry(0.09, 0.09, 2.8, 8), s, [0, y, 0], [0, 0, Math.PI / 2]));
+  for (const x of [-1.36, 1.36]) { p.push(part(new CylinderGeometry(0.09, 0.09, 2.12, 8), s, [x, 0, 0])); for (const y of [-1.06, 1.06]) p.push(part(new SphereGeometry(0.13, 8, 6), 0xff4b4b, [x, y, 0])); }
+  for (const x of [-0.8, 0.8]) p.push(part(new CylinderGeometry(0.1, 0.12, 3.4, 8), c, [x, -1.5, -0.32]), part(new CylinderGeometry(0.22, 0.26, 0.2, 8), s, [x, -2, -0.32]), part(new BoxGeometry(0.34, 0.24, 0.24), s, [x, 0.4, -0.26]), part(new BoxGeometry(0.34, 0.24, 0.24), s, [x, -0.6, -0.26]));
+  return mergeGeometries(p);
+});
 
 // ---------- ダッシュ板とジャンプ台 ----------
 function makePanels(track) {
@@ -640,8 +737,9 @@ function placeProps(root, track, theme, terrain, rand, lods) {
         mesh.setColorAt(i, c);
       });
       near.boundingSphere || near.computeBoundingSphere();
-      const reach = near.boundingSphere.radius > 14 ? 220 : FINE ? 55 : 12;                    // 大きな物は、遠くからでも細かく
+      const reach = near.boundingSphere.radius > 14 ? 220 : FINE ? 80 : 12;                    // 大きな物は、遠くからでも細かく
       mesh.computeBoundingSphere();
+      mesh.userData.type = type;
       if (!sky) { mesh.castShadow = mesh.receiveShadow = true; lods.push({ mesh, near, far, reach }); }
       root.add(mesh);
       if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); lods.push({ mesh: g, near: nearGlow, far: farGlow, reach }); }

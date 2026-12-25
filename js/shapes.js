@@ -5,12 +5,19 @@ import {
   Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three';
 
+import { FINE } from './models.js';
+
+const HI = FINE ? 1.4 : 1;                         // PCでは、縦横それぞれ1.4倍(ポリゴン数は約2倍)に細かくする
+const fit = (n) => Math.round(n * HI);
 let level = 2, light = false, count = 0;
 /** make を、決めた細かさで呼ぶ。glow は光る部品(陰影をつけない) */
 export function atDetail(to, make, glow = false) {
   const old = [level, light]; [level, light, count] = [to, glow, 0];
   try { return make(); } finally { [level, light] = old; }
 }
+
+/** 近くで見る時だけ付ける、細かい部品(窓枠、石積み、びょうなど)。PCだけ */
+export const rich = (make) => (FINE && level === 2 ? make().flat(9) : []);
 
 // ---------- なめらかなでこぼこ ----------
 const hash = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
@@ -23,9 +30,9 @@ export function noise3(x, y, z) {
 // ---------- 細かい形 ----------
 /** 葉や雲。球の表面を、丸いふくらみの集まりにする */
 function blob(r, seed, leaf) {
-  const g = new IcosahedronGeometry(1, level === 2 ? 9 : 2), p = g.attributes.position, n = g.attributes.normal, shade = new Float32Array(p.count);
+  const g = new IcosahedronGeometry(1, level === 2 ? fit(10) - 1 : fit(2)), p = g.attributes.position, n = g.attributes.normal, shade = new Float32Array(p.count);
   const puff = (x, y, z) => { const a = 1 - Math.abs(noise3(x * 1.9 + seed, y * 1.9, z * 1.9) * 2 - 1), b = 1 - Math.abs(noise3(x * 4.6, y * 4.6 + seed, z * 4.6) * 2 - 1); const c = !leaf ? 0 : level === 2 ? noise3(x * 11, y * 11, z * 11 + seed) * 0.13 : 0.06; return (leaf ? 0.74 : 0.8) + a * 0.22 + b * (leaf ? 0.13 : 0.06) + c; };
-  const v = new Vector3(), a = new Vector3(), b = new Vector3(), q = new Vector3(), w = new Vector3(), e = level === 2 ? 0.07 : 0.3;
+  const v = new Vector3(), a = new Vector3(), b = new Vector3(), q = new Vector3(), w = new Vector3(), e = level === 2 ? 0.07 / HI : 0.3 / HI;
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
     a.set(-v.z, 0, v.x); if (a.lengthSq() < 1e-4) a.set(1, 0, 0); a.normalize(); b.crossVectors(v, a);
@@ -42,7 +49,7 @@ function blob(r, seed, leaf) {
 
 /** 岩。球を何枚かの平面で切り落とす */
 function stone(r, seed) {
-  const g = new IcosahedronGeometry(1, level === 2 ? 6 : 2), p = g.attributes.position, v = new Vector3(), cuts = [];
+  const g = new IcosahedronGeometry(1, level === 2 ? fit(7) - 1 : fit(2)), p = g.attributes.position, v = new Vector3(), cuts = [];
   for (let k = 0; k < 13; k++) cuts.push({ n: new Vector3(hash(k, seed, 1) - 0.5, hash(k, seed, 2) - 0.5, hash(k, seed, 3) - 0.5).normalize(), d: 0.7 + hash(k, seed, 4) * 0.2 });
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
@@ -57,7 +64,7 @@ function stone(r, seed) {
 
 /** とがった岩。円すいや円柱の面を、内側へ削る */
 function crag(top, bottom, h, seed, depth = 0.2) {
-  const g = new CylinderGeometry(top, bottom, h, level === 2 ? 26 : 12, level === 2 ? 14 : 5).toNonIndexed(), p = g.attributes.position, big = Math.max(top, bottom);
+  const g = new CylinderGeometry(top, bottom, h, fit(level === 2 ? 26 : 12), fit(level === 2 ? 14 : 5)).toNonIndexed(), p = g.attributes.position, big = Math.max(top, bottom);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), c = Math.cos(a) * 1.7, s = Math.sin(a) * 1.7;
     const k = 1 - depth * (Math.abs(noise3(c + seed, y / big * 0.8, s) * 2 - 1) * 1.2 + noise3(c * 3, y / big * 3 + seed, s * 3) * 0.4);
@@ -97,7 +104,7 @@ function softBox(w, h, d) {
 
 /** もみの木の段。すそを波打たせる */
 function skirt(r, h) {
-  const g = new ConeGeometry(r, h, level === 2 ? 40 : 14, level === 2 ? 5 : 2), p = g.attributes.position;
+  const g = new ConeGeometry(r, h, fit(level === 2 ? 40 : 14), fit(level === 2 ? 5 : 2)), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const t = 0.5 - p.getY(i) / h, a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.13 * t * Math.sin(a * 10) - 0.12 * Math.sin(t * Math.PI);
     p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) + 0.1 * t * h * Math.sin(a * 10));
@@ -113,7 +120,7 @@ function touched(geo) {
   for (let i = 0; i < p.length; i++) if (Math.abs(p[i] - q[i]) > 1e-4) return true;
   return false;
 }
-const sides = (n, arc = Math.PI * 2) => Math.max(1, Math.ceil(((level === 2 ? n : n * 0.45) * arc) / (Math.PI * 2)));
+const sides = (n, arc = Math.PI * 2) => Math.max(1, Math.ceil(((level === 2 ? n : n * 0.45) * HI * arc) / (Math.PI * 2)));
 
 function refine(geo, green, pale) {
   const P = geo.parameters, seed = ++count * 7.31;
@@ -149,7 +156,7 @@ export function part(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1
 
 /** 雪山。尾根と谷を刻み、高い所と平らな所に雪をのせる */
 export function mountain(r, h, rock, snow, pos, seed, line = 0.45) {
-  const N = level === 2 ? 120 : 48, M = level === 2 ? 56 : 20, p = [], at = (i, j) => {
+  const N = fit(level === 2 ? 120 : 48), M = fit(level === 2 ? 56 : 20), p = [], at = (i, j) => {
     const a = (i / N) * Math.PI * 2, t = j / M, c = Math.cos(a), s = Math.sin(a);
     const ridge = 1 - Math.abs(noise3(c * 2.3 + seed, t * 1.5, s * 2.3) * 2 - 1), fine = noise3(c * 6 + seed, t * 7, s * 6) * 0.7 + noise3(c * 15, t * 17 + seed, s * 15) * 0.3;
     const k = t * r * (0.74 + ridge * 0.3 + fine * 0.13 * t);
@@ -165,6 +172,19 @@ export function mountain(r, h, rock, snow, pos, seed, line = 0.45) {
     for (let j = 0; j < 3; j++) C.set([o.r, o.g, o.b], (i + j) * 3);
   }
   g.setAttribute('color', new BufferAttribute(C, 3));
+  return g;
+}
+/** 山肌を流れる溶岩。まん中ほど明るく盛り上がり、うねりながら広がる。円すいの面(高さ top で半径 r0、1m下がるごとに slope 広がる)にそう */
+export function lava(angle, width, top, bottom, r0, slope, seed) {
+  const N = fit(level === 2 ? 44 : 14), M = level === 2 ? 8 : 4, P = [], C = [], hot = new Color(0xffe27a), warm = new Color(0xff8a22), edge = new Color(0xc93410), o = new Color();
+  const at = (i, j) => {
+    const t = i / N, u = (j / M) * 2 - 1, y = top + (bottom - top) * t, flow = noise3(t * 9 + seed, seed, 0) - 0.5, w = width * (0.42 + t * 0.62) * (0.8 + noise3(seed, t * 13, u > 0 ? 3 : 8) * 0.5);
+    const r = r0 + (top - y) * slope, dome = Math.sqrt(1 - u * u * 0.999), a = angle + flow * 0.2 * Math.min(1, t * 4) + (u * w) / r, k = r - 0.7 + dome * (1.5 + noise3(t * 30, u * 2, seed) * 0.5);
+    return [Math.sin(a) * k, y + dome * 0.5, Math.cos(a) * k, dome * 0.75 + noise3(t * 26 + seed, u * 3, 1) * 0.45 - t * 0.25];
+  };
+  const put = (p) => { P.push(p[0], p[1], p[2]); const h = p[3]; o.copy(edge).lerp(warm, Math.min(1, Math.max(0, h * 2.2))).lerp(hot, Math.min(1, Math.max(0, h * 2.2 - 1.15))); C.push(o.r, o.g, o.b); };
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j); [a, d, c, a, c, b].forEach(put); }
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(P), 3)); g.computeVertexNormals(); g.setAttribute('color', new BufferAttribute(new Float32Array(C), 3));
   return g;
 }
 /** 火山の山肌など、大きな岩 */

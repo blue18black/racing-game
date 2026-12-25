@@ -50,7 +50,7 @@ async function boot() {
   let ready = firstCars.length;                                // 起動時に数え終わっている車の数
   loading.start(ITEM_FILES + ready + (free ? BUILD + WARM : 0));
   const fonts = Promise.all(['Game Title', 'Game Text'].map((f) => document.fonts.load(`900 20px "${f}"`, 'GOゴ1'))).catch(() => {});
-  await Promise.all([Promise.race([fonts, wait(4000)]), loadItemModels(renderer, () => loading.tick()), ...firstCars.map((id, i) => preloadCar(id, free && FINE && i === 0).then(() => loading.tick()))]);
+  await Promise.all([Promise.race([fonts, wait(4000)]), loadItemModels(renderer, () => loading.tick()), ...firstCars.map((id) => preloadCar(id, FINE).then(() => loading.tick()))]);
   const input = new Input(), chase = new ChaseCamera(), hud = new Hud(makeIcons(renderer)), ui = new Ui(), showroom = new Showroom();
   const camera = chase.camera, introCamera = new IntroCamera(camera);
 
@@ -292,7 +292,7 @@ async function boot() {
       race.items.events.length = 0;
       if (stage.party.popped) audio.sfx('firework');
       if (stage.splashed && racing) audio.sfx('splash');
-      if (racing) { chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
+      if (racing) { chase.rear = !!state.rear; chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
       else if (net) { introCamera.update(dt); if (net.clock() >= 0) app.skipIntro(); }
       else if (introCamera.update(dt)) app.skipIntro();
     }

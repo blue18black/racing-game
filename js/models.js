@@ -8,14 +8,14 @@ import { Motion, Rider } from './rider.js';
 
 const cache = new Map();
 const DEG = Math.PI / 180;
-const KEEP = 4;                                    // 自分用のくわしいモデルを、いくつまで覚えておくか
+const KEEP = 10;                                   // くわしいモデルを、いくつまで覚えておくか(1レースは8台)
 
 const find = (id) => CONFIG.cars.find((c) => c.id === id) || CONFIG.cars[0];
 
-/** くわしいモデルを使うか。指で操作する端末では使わない */
+/** くわしいモデルを使うか。PCでは全部の車に使い、軽い形は指で操作する端末でだけ使う */
 export const FINE = !matchMedia('(pointer: coarse)').matches;
 
-/** ファイルだけ先に取りに行く。fine は自分の車とマシン選択用のくわしい形 */
+/** ファイルだけ先に取りに行く。fine はくわしい形 */
 export function preloadCar(id, fine = false) {
   const cfg = find(id), key = cfg.id + (fine ? '' : '.s');
   if (!cache.has(key)) {

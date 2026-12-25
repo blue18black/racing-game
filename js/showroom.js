@@ -4,9 +4,10 @@ import {
   MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, TorusGeometry, Vector2, Vector3, Euler,
 } from 'three';
 import { CONFIG } from './config.js';
-import { FINE, loadCar, animateCar } from './models.js';
+import { FINE, loadCar, preloadCar, animateCar } from './models.js';
 import { itemMaterial } from './itemModels.js';
 
+const RECENT = 6;                                  // マシン選択で、くわしい形をいくつ覚えておくか
 const METAL = [0, 0xffc21a, 0xd5deea, 0xe08a4a];
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 
@@ -35,35 +36,37 @@ export class Showroom {
     this.mode = 'car'; this.want = id;
     this.stand.clear(); this.disc.visible = this.turn.visible = true;
     this.pop = 0; this.spin = 0;                                   // どの車も、同じ向きから回り始める
-    if (FINE && this.fine?.id === id) return this._place(this.fine.car);
-    if (this.ready.has(id)) this._place(this.ready.get(id));
-    else {
+    const gone = () => this.want !== id || this.mode !== 'car';
+    if (!this.ready.has(id)) {
       this.turn.clear(); this.car = null;                          // 前の車を残さない
-      const car = await this._light(id);
-      if (this.want !== id || this.mode !== 'car') return;
-      this._place(car);
+      if (FINE) await new Promise((r) => setTimeout(r, 90));       // 次々に選んでいる間は、通りすぎる車を取りに行かない
+      if (gone()) return;
+      await this._load(id);
+      if (gone()) return;
+      this.pop = 0;
     }
+    this._place(this.ready.get(id));
     if (!FINE) return;
-    await new Promise((r) => setTimeout(r, 450));                  // 次々に選んでいる間は、くわしい形を取りに行かない
-    if (this.want !== id || this.mode !== 'car') return;
-    const best = await loadCar(id, true);                          // 先に軽い形を出し、くわしい形が届いたら入れ替える
-    if (this.want !== id || this.mode !== 'car') return;
-    this.fine = { id, car: best };
-    this._place(best);
+    this.ready.delete(id); this.ready.set(id, this.car);           // 最近見た順に、いくつかだけ覚えておく
+    for (const old of [...this.ready.keys()].slice(0, -RECENT)) { this.ready.delete(old); this.cars.delete(old); }
+    await new Promise((r) => setTimeout(r, 350));
+    const ids = CONFIG.cars.map((c) => c.id), at = ids.indexOf(id);
+    for (const n of [1, -1]) if (!gone() && ids[at + n]) await preloadCar(ids[at + n], true);          // となりの車を先に取っておく
   }
 
-  _light(id) {
-    if (!this.cars.has(id)) this.cars.set(id, loadCar(id).then((car) => { this.ready.set(id, car); return car; }));
+  _load(id) {
+    if (!this.cars.has(id)) this.cars.set(id, loadCar(id, FINE).then((car) => { this.ready.set(id, car); return car; }));
     return this.cars.get(id);
   }
 
-  /** 全部の車を裏で用意しておく。first から順に、少しずつ */
+  /** 車を裏で用意しておく。軽い形なら全部を first から順に、くわしい形は大きいので first だけ */
   async prepare(first) {
     if (this.preparing) return;
     this.preparing = true;
+    if (FINE) { await this._load(first); return; }
     const ids = CONFIG.cars.map((c) => c.id), at = Math.max(0, ids.indexOf(first));
     const list = [...ids.slice(at), ...ids.slice(0, at)];
-    await Promise.all(Array.from({ length: 4 }, async () => { while (list.length) { await this._light(list.shift()); await new Promise((r) => setTimeout(r, 30)); } }));
+    await Promise.all(Array.from({ length: 4 }, async () => { while (list.length) { await this._load(list.shift()); await new Promise((r) => setTimeout(r, 30)); } }));
   }
 
   _place(car) {

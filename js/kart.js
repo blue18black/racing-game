@@ -34,7 +34,7 @@ export class Kart {
   /** アイテムの効果とコインを、レース開始の状態に戻す */
   resetItems() {
     this.coins = this.spilled = 0;                                         // spilled = 攻撃を受けて、これから道に落ちる枚数
-    this.star = this.mini = this.ink = this.guard = this.bullet = 0;       // 無敵、小さい、スミ、攻撃直後の保護、ロケットの残り時間
+    this.star = this.mini = this.ink = this.guard = this.bullet = this.rush = 0;       // 無敵、小さい、スミ、攻撃直後の保護、ロケット、キノコの加速の残り時間
     this._scale(1);
   }
 
@@ -50,11 +50,11 @@ export class Kart {
   }
   /** アイテムの効果を受け取る。対戦では、ホストが決めて各自の車に届く */
   give(what, v) {
-    if (what === 'mushroom') { this.addBoost(I.mushroomTime, 'orange'); this.ink = Math.min(this.ink, 0.3); }       // スミは風で飛ぶ
+    if (what === 'mushroom') { this.addBoost(I.mushroomTime, 'orange'); this.rush = I.mushroomTime; this.ink = Math.min(this.ink, 0.3); }       // スミは風で飛ぶ
     else if (what === 'star') { this.star = I.starTime; this.mini = 0; this.ink = 0; }
     else if (what === 'bullet') this.startBullet();
     else if (what === 'bulletEnd') this.bullet = Math.min(this.bullet, 0.8);
-    else if (what === 'ink') this.ink = I.inkTime;
+    else if (what === 'ink') this.ink = this.rush > 0 && this.boost > 0 ? 0.6 : I.inkTime;                // キノコの加速中に受けたスミは、すぐ飛ぶ
     else if (what === 'coin') this.coins = Math.min(I.maxCoins, this.coins + 1);
     else if (what === 'mini') { this.guard = this.spin; this.emit('zap'); this.mini = v; }                          // すぐに踏まれるように、保護は短くする
   }
@@ -108,7 +108,7 @@ export class Kart {
 
   step(dt, input) {
     this.savePrev();
-    for (const t of ['star', 'ink', 'guard']) if (this[t] > 0) this[t] -= dt;
+    for (const t of ['star', 'ink', 'guard', 'rush']) if (this[t] > 0) this[t] -= dt;
     if (this.mini > 0) { this.mini -= dt; this._scale(this.mini > 0 ? I.miniScale : 1); } else if (this.size < 1) this._scale(1);
     this.pressAge = input.accel && !this.accelWas ? 0 : (this.pressAge ?? 9) + dt;      // アクセルを押し始めてからの時間
     this.accelWas = !!input.accel;

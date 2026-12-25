@@ -20,6 +20,7 @@ export class ChaseCamera {
     this.pull = 0;
     this.orbit = 0;                    // ゴール後に前へ回り込む角度
     this.orbiting = false;
+    this.rear = false;                 // 後ろを見ている間 true
     this.loc.i = view.kart.loc.i;
     // 車の大きさに合わせて引く
     const s = view.car.size;
@@ -43,8 +44,9 @@ export class ChaseCamera {
     this.fov = damp(this.fov, C.fov + ratio * C.fovSpeed + (boosting ? C.fovBoost : 0), C.fovResponse, dt);
 
     if (this.orbiting) this.orbit = damp(this.orbit, 2.5, 1.1, dt);
-    const angle = this.yaw + this.orbit, dist = C.distance + this.back + this.pull, fx = Math.sin(angle), fz = Math.cos(angle);
-    const ahead = C.lookAhead * Math.max(0, Math.cos(this.orbit));
+    const rear = this.rear && !this.orbiting && !k.rescue;
+    const angle = this.yaw + (rear ? Math.PI : this.orbit), dist = C.distance + this.back + this.pull, fx = Math.sin(angle), fz = Math.cos(angle);
+    const ahead = C.lookAhead * (rear ? 1 : Math.max(0, Math.cos(this.orbit)));
     const cam = this.camera;
     cam.position.set(p.x - fx * dist, this.y + C.height + this.up, p.z - fz * dist);
     // 坂で地面にもぐらないようにする

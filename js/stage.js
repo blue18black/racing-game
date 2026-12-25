@@ -15,9 +15,9 @@ import { Race } from './race.js';
 export const BUILD = 5;
 
 export class Stage {
-  /** cars は車の id の一覧。先頭がプレイヤーで、fine ならくわしい形を使う。tick は読み込みを1段進める(車1台ごとに1、レース場で BUILD) */
+  /** cars は車の id の一覧。先頭がプレイヤー。fine なら全部の車にくわしい形を使う。tick は読み込みを1段進める(車1台ごとに1、レース場で BUILD) */
   static async load(def, classId, cars, tick = async () => {}, fine = false) {
-    const list = await Promise.all(cars.map((id, i) => loadCar(id, fine && i === 0).then((c) => { tick(); return c; })));
+    const list = await Promise.all(cars.map((id) => loadCar(id, fine).then((c) => { tick(); return c; })));
     await tick();
     const stage = new Stage(def, classId, cars, list);
     stage.fine = fine;
@@ -71,15 +71,19 @@ export class Stage {
 
   /** 隠れている物(アイテムやロケットなど)も一度描いて、レース中に描画の準備で止まらないようにする */
   warm(renderer, camera) {
-    const hidden = [], counts = [];
+    const hidden = [], counts = [], culled = [];
     this.scene.traverse((o) => {
       if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }             // カメラの外の物も
       if (o.isInstancedMesh && o.count === 0) { counts.push(o); o.count = 1; }
     });
     this.world.setDetail(null);
     renderer.shadowMap.needsUpdate = true;                             // 動かない影は、ここで1回だけ描く
     renderer.render(this.scene, camera);
+    this.world.setDetail({ x: 1e5, z: 1e5 });                           // 遠く用の軽い形も
+    renderer.render(this.scene, camera);
     this.world.setDetail(camera.position);
+    for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
     for (const o of counts) o.count = 0;
   }
