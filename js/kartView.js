@@ -277,7 +277,6 @@ export class KartView {
       if (e.type === 'land') { this.squashV -= Math.min(6, e.power * 0.42); if (e.power > 6) this._dust(10); }
       if (e.type === 'driftStart') this._dust(5);
       if (e.type === 'charge') this._levelUp(e.level);
-      if (e.type === 'trick') this._burst(18, 0xffe14a, 5, 0.6, KIND.STAR);
       if (e.type === 'spin') this._dust(12);
       if (e.type === 'zap') this.squashV -= 9;
       if (e.type === 'hit') this._burst(12, 0xffe14a, 6, 0.7, KIND.STAR);

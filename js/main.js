@@ -321,6 +321,7 @@ async function boot() {
     if (/^\d{6}$/.test(room || '')) { flow.mode = 'online'; flow.online.menu(room); }
     else {
       audio.prepare();
+      audio.music('title');                                      // 音を出せるようになったら、押すのを待つ画面でも流れる
       if (!await audio.ready()) {                                // 一度操作されるまで音を出せないので、ここで押してもらう
         loading.ask('画面をタップするか、キーを押してスタート');
         await firstPress();
