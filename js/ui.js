@@ -137,7 +137,7 @@ export function trophySvg(rank) {
   return `<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="${line}" stroke-width="3" stroke-linejoin="round"><path d="M12 11H5c0 9 4 13 10 14M36 11h7c0 9-4 13-10 14" fill="none"/><path d="M11 6h26c0 14-4 22-13 23C15 28 11 20 11 6z" fill="${a}"/><path d="M21 28h6l2 8H19z" fill="${b}"/><path d="M14 36h20v6H14z" fill="${b}"/></g>${rank ? '<path d="M16 10c0 7 1 11 4 14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/>' : ''}</svg>`;
 }
 
-/** カップの絵。金の枠にはめた宝石。tools/shoot_cups.mjs で作る */
+/** カップの絵。金の枠にはめた宝石。tools/make_icons.py で切り分ける */
 export const cupArt = (id) => h('img', { src: `img/cups/${id}.webp`, alt: '', draggable: false });
 
 /** コースの形の絵 */

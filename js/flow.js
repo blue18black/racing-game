@@ -55,7 +55,7 @@ export class Flow {
 
   modeSelect() {
     this.app.menu('title');
-    const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; if (id === 'online') this.online.menu(); else this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
+    const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; if (id === 'online') this.online.menu(); else this.classSelect(); } }, h('img', { src: `img/modes/${id}.webp`, alt: '', draggable: false }), h('b', {}, m.name), h('small', {}, m.text)));
     this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
   }
 

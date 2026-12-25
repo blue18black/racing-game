@@ -12,6 +12,7 @@ import { loading } from './loading.js';
 import { FINE, preloadCar } from './models.js';
 import { makeIcons } from './itemsView.js';
 import { BUILD, Stage } from './stage.js';
+import { LOD } from './trackMesh.js';
 import { Showroom } from './showroom.js';
 import { Ui, h, volumeButtons } from './ui.js';
 import { Flow } from './flow.js';
@@ -213,7 +214,7 @@ async function boot() {
   };
   addEventListener('resize', resize);
   resize();
-  let frames = 0, span = 0, before = null, hold = 0;             // before = 解像度を下げる前の状態
+  let frames = 0, span = 0, before = null, hold = 0, slow = 0;    // before = 解像度を下げる前の状態、slow = 遅い状態が続いた回数
   const watchFps = (dt) => {
     if (dt > 0.2) return;                      // タブ切り替えなどは無視
     frames++; span += dt;
@@ -222,9 +223,11 @@ async function boot() {
     game.fps = fps;
     if (hold > 0) hold--;
     // 解像度を下げても速くならないなら、原因は別にある。ぼやけるだけ損なので戻し、しばらく触らない
-    else if (before && fps < before.fps * 1.05) { ratio = before.ratio; before = null; hold = 20; resize(); }
+    else if (before && fps < before.fps * 1.05) { ratio = before.ratio; before = null; hold = 20; slow = 0; LOD.level = 2; resize(); }
+    // ぼやけさせる前に、まず飾りの細かさを下げる
+    else if (fps < G.lowerFps && LOD.level > 0) { if (++slow > 1) { LOD.level--; slow = 0; } }
     else if (fps < G.lowerFps && ratio > G.minPixelRatio) { before = { fps, ratio }; ratio = Math.max(G.minPixelRatio, ratio * 0.85); resize(); }
-    else before = null;
+    else { before = null; slow = 0; }
     frames = span = 0;
   };
 

@@ -138,7 +138,7 @@ GitHub Pages では、リポジトリの Settings → Pages で `main` ブラン
 - **短い曲の譜面**: `tools/make_jingles.py`(書き方はファイルの先頭にあります)
 - **効果音とエンジン音**: `js/audio.js`
 
-カップの絵は `img/cups/`、リンクを貼ったときに出る絵は `img/card.jpg` と `img/invite.jpg` にあり、`tools/shoot_cups.mjs` と `tools/shoot_cards.mjs` で作り直せます。
+カップの絵は `img/cups/`、モードの絵は `img/modes/`、リンクを貼ったときに出る絵は `img/card.jpg` と `img/invite.jpg` にあり、カップとモードの絵は、4つ並べて描いた1枚から `tools/make_icons.py` で切り分け、リンクの絵は `tools/shoot_cards.mjs` で作り直せます。
 
 コースを増やすときは、`js/courses/` にデータを1つ足して `js/courses/index.js` の `COURSES` に登録します。id を `CUPS` に書いてあるものに合わせると、カップに自動で並びます。路面、柵、地形、看板、ミニマップは自動で作られます。道の重なりや急すぎるカーブがあると、ブラウザのコンソールに警告が出ます。コース選択などに出る写真は `img/courses/` にあり、`tools/shoot_courses.mjs` で撮り直せます(使い方はファイルの先頭)。
 
@@ -154,6 +154,8 @@ GitHub Pages では、リポジトリの Settings → Pages で `main` ブラン
 
 - `models-hd/` は元の高品質モデル(約260MB)で、Git には入れません。ゲームが読むのは、そこから作った `models/pack/cars/` です。
 - パソコンでは、相手の車もふくめて全部の車に高品質の形(約30万ポリゴン)を使います。減らした形(約3.4万、遠くでは約1万)を使うのはスマホだけです。
+- ステージの飾りも、パソコンでは近い物ほど細かい形(3段階)で描きます。重くて50fpsを切るときは、画面をぼかす前に、飾りの細かさから自動で下げます。スマホでは軽い形のままです。
+- 飾りの形を変えたら、コース選択の写真を `tools/shoot_courses.mjs` で撮り直してください。
 - 色、金属感、ツヤは引き継ぎます。布やゴムの細かい表面模様(画像)は、軽くするために省いています。
 - アイテムのモデル(`models/items/`)を変えたときは、`node tools/pack_models.mjs` を実行します。
 

@@ -11,6 +11,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atDetail, noise3, part } from './shapes.js';
 import { Surfaces } from './surface.js';
 
+/** 飾りの細かさ。2=いちばん細かい。重いPCでは main.js が下げる */
+export const LOD = { level: 2 };
 const AREA = FINE ? 85 : 140;                      // 飾りをまとめて描く区画の大きさ
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -81,11 +83,16 @@ export function buildTrackScene(scene, track, theme) {
   scene.add(root);
   for (const s of spinners) scene.add(s.mesh);
   /** 近くは細かい形、遠くは軽い形にする。at がなければ全部細かくする */
-  const setDetail = (at) => { for (const l of lods) { const c = l.mesh.boundingSphere, d = at ? Math.hypot(c.center.x - at.x, c.center.z - at.z) - c.radius : 0; l.mesh.geometry = d < (l.mesh.geometry === l.near ? l.reach + 8 : l.reach) ? l.near : l.far; } };
-  const dispose = () => { surfaces.map.dispose(); for (const l of lods) { l.near.dispose(); l.far.dispose(); } };
+  const setDetail = (at) => {
+    for (const l of lods) {
+      const c = l.mesh.boundingSphere, d = at ? Math.hypot(c.center.x - at.x, c.center.z - at.z) - c.radius : 0, now = l.mesh.geometry, k = !at || LOD.level ? 1 : 0.35;
+      l.mesh.geometry = l.top && (!at || LOD.level > 1) && d < l.close + (now === l.top ? 6 : 0) ? l.top : d < l.reach * k + (now === l.near ? 8 : 0) ? l.near : l.far;
+    }
+  };
+  const dispose = () => { surfaces.map.dispose(); for (const l of lods) { l.top?.dispose(); l.near.dispose(); l.far.dispose(); } };
   return { root, terrainHeight: terrain.heightAt, setDetail, dispose, update: (time, camera) => {
     surfaces.time.value = time % 3000;
-    if (camera) { const p = camera.position; setDetail(p); for (const m of grass) { const s = m.boundingSphere; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) - s.radius < (FINE ? 88 : 55); } }
+    if (camera) { const p = camera.position; setDetail(p); for (const m of grass) { const s = m.boundingSphere; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) - s.radius < (FINE && LOD.level ? 88 : 55); } }
     panels.update(time);
     if (aurora) aurora.material.uniforms.time.value = time;
     if (weather) weather.material.uniforms.time.value = time;
@@ -108,7 +115,7 @@ function castShadows(sun, track, dir) {
 
 /** 道ばたに草を生やす場所 */
 function tuftSpots(track, theme, terrain) {
-  const rand = seededRandom(77), out = [], per = (theme.tufts ?? 1) * (FINE ? 16 : 2.5), low = new Color(theme.terrain.low), mid = new Color(theme.terrain.mid);
+  const rand = seededRandom(77), out = [], per = (theme.tufts ?? 1) * (FINE ? 22 : 2.5), low = new Color(theme.terrain.low), mid = new Color(theme.terrain.mid);
   for (let s = 0; s < track.length; s += 1 / per) {
     const side = rand() < 0.5 ? -1 : 1, p = track.pointAt(s), sh = (side < 0 ? track.shL : track.shR)[p.i];
     if (track.bridge[p.i] || (side < 0 ? track.edgeL : track.edgeR)[p.i] === EDGE_DROP) continue;
@@ -357,12 +364,12 @@ function makeRichFence(track, theme, lods) {
   const make = () => mergeGeometries([
     part(cyl(0.13, 0.15, 1.5), post, [0, 0.55, 0]), part(cyl(0.2, 0.24, 0.16), dark, [0, 0.08, 0]), part(cyl(0.19, 0.19, 0.08), dark, [0, 1.3, 0]), part(new SphereGeometry(0.19, 8, 6), post, [0, 1.4, 0], [0, 0, 0], [1, 0.8, 1]),
     ...[0.5, 1].flatMap((y) => [part(new BoxGeometry(0.34, 0.36, 0.2), dark, [0, y, 0]), ...[-1, 1].map((s) => part(new SphereGeometry(0.045, 6, 4), rail, [s * 0.18, y, 0]))])]);
-  const near = atDetail(2, make), far = atDetail(1, make), paint = mat({ vertexColors: true });
+  const top = FINE && atDetail(3, make), near = atDetail(2, make), far = atDetail(1, make), paint = mat({ vertexColors: true });
   for (const list of cells.values()) {
     const m = new InstancedMesh(far, paint, list.length);
     list.forEach((o, i) => m.setMatrixAt(i, o));
     m.computeBoundingSphere(); m.castShadow = true;
-    group.add(m); lods.push({ mesh: m, near, far, reach: 40 });
+    group.add(m); lods.push({ mesh: m, top, near, far, close: 8, reach: 60 });
   }
   return group;
 }
@@ -429,7 +436,7 @@ function makeTerrain(track, theme, rand, material) {
     return Math.min(high, Math.max(low, h)) + (k ? k * (noise(x / 6.3, z / 6.3) - 0.5) * T.hill * 0.07 : 0);
   };
 
-  const SUB = FINE ? 4 : 2, step = CELL / SUB, mx = (nx - 1) * SUB + 1, mz = (nz - 1) * SUB + 1;
+  const SUB = FINE ? 6 : 2, step = CELL / SUB, mx = (nx - 1) * SUB + 1, mz = (nz - 1) * SUB + 1;
   const pos = new Float32Array(mx * mz * 3), colr = new Float32Array(mx * mz * 3), idx = [];
   const low = new Color(T.low), midc = new Color(T.mid), high = new Color(T.high), rock = new Color(theme.cliff), c = new Color();
   for (let iz = 0; iz < mz; iz++) for (let ix = 0; ix < mx; ix++) { const x = x0 + ix * step, z = z0 + iz * step; pos.set([x, heightAt(x, z), z], (iz * mx + ix) * 3); }
@@ -507,7 +514,7 @@ function makeStart(track, theme) {
 function richGate(w, a, b, board) {
   const gold = 0xffc53d, steel = 0x8e9ab4, dark = 0x39435c, cyl = (p, q, h) => new CylinderGeometry(p, q, h, 8), p = [];
   const rod = (x0, y0, x1, y1, z, r, c) => p.push(part(cyl(r, r, Math.hypot(x1 - x0, y1 - y0)), c, [(x0 + x1) / 2, (y0 + y1) / 2, z], [0, 0, -Math.atan2(x1 - x0, y1 - y0)]));
-  return atDetail(2, () => {
+  return atDetail(FINE ? 3 : 2, () => {
     for (const s of [-1, 1]) {
       p.push(part(new BoxGeometry(2.3, 0.7, 2.3), dark, [s * w, 0.2, 0]), part(new BoxGeometry(1.8, 0.4, 1.8), gold, [s * w, 0.72, 0]));
       for (const x of [-0.95, 0.95]) for (const z of [-0.95, 0.95]) p.push(part(new SphereGeometry(0.1, 8, 6), steel, [s * w + x, 0.56, z]));
@@ -578,7 +585,7 @@ function makeSigns(track) {
   return group;
 }
 
-const signFrame = () => atDetail(2, () => {
+const signFrame = () => atDetail(FINE ? 3 : 2, () => {
   const c = 0x3b4560, s = 0xdfe6f2, p = [part(new BoxGeometry(2.7, 2.1, 0.2), c, [0, 0, -0.13])];
   for (const y of [-1.06, 1.06]) p.push(part(new CylinderGeometry(0.09, 0.09, 2.8, 8), s, [0, y, 0], [0, 0, Math.PI / 2]));
   for (const x of [-1.36, 1.36]) { p.push(part(new CylinderGeometry(0.09, 0.09, 2.12, 8), s, [x, 0, 0])); for (const y of [-1.06, 1.06]) p.push(part(new SphereGeometry(0.13, 8, 6), 0xff4b4b, [x, y, 0])); }
@@ -707,10 +714,10 @@ function placeProps(root, track, theme, terrain, rand, lods) {
     const mat = type === 'cloud'
       ? new MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud?.color ?? 0xffffff, emissive: theme.cloud?.glow ?? 0xc4dcf0, emissiveIntensity: 0.58 })
       : new MeshLambertMaterial({ vertexColors: true });
-    const far = atDetail(1, def.make), near = atDetail(2, def.make), sky = type === 'cloud';
-    const farGlow = def.glow && atDetail(1, def.glow, true), nearGlow = def.glow && atDetail(2, def.glow, true), lights = farGlow, lightMat = lights && new MeshBasicMaterial({ vertexColors: true });
+    const far = atDetail(1, def.make), near = atDetail(2, def.make), top = FINE && atDetail(3, def.make), sky = type === 'cloud';
+    const farGlow = def.glow && atDetail(1, def.glow, true), nearGlow = def.glow && atDetail(2, def.glow, true), topGlow = FINE && def.glow && atDetail(3, def.glow, true), lights = farGlow, lightMat = lights && new MeshBasicMaterial({ vertexColors: true });
     if (def.spin) {                                           // 回り続ける部分(観覧車の輪など)は、1つずつ別に動かす
-      const { at, axis, speed } = def.spin, spinGeo = atDetail(2, def.spin.make);
+      const { at, axis, speed } = def.spin, spinGeo = atDetail(FINE ? 3 : 2, def.spin.make);
       for (const s of list) {
         const mesh = new Mesh(spinGeo, mat);
         const o = new Vector3(...at).multiplyScalar(s.scale).applyAxisAngle(up, s.rot);
@@ -728,7 +735,7 @@ function placeProps(root, track, theme, terrain, rand, lods) {
       groups.get(key).push(s);
     }
     for (const items of groups.values()) {
-      const mesh = new InstancedMesh(sky && FINE ? near : far, mat, items.length);
+      const mesh = new InstancedMesh(sky && FINE ? top : far, mat, items.length);
       items.forEach((s, i) => {
         m.compose(new Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), new Vector3(s.scale, s.scale, s.scale));
         mesh.setMatrixAt(i, m);
@@ -737,12 +744,12 @@ function placeProps(root, track, theme, terrain, rand, lods) {
         mesh.setColorAt(i, c);
       });
       near.boundingSphere || near.computeBoundingSphere();
-      const reach = near.boundingSphere.radius > 14 ? 220 : FINE ? 80 : 12;                    // 大きな物は、遠くからでも細かく
+      const big = near.boundingSphere.radius > 14, reach = big ? 220 : FINE ? 100 : 12, close = big ? 90 : 25;                    // 大きな物は、遠くからでも細かく
       mesh.computeBoundingSphere();
       mesh.userData.type = type;
-      if (!sky) { mesh.castShadow = mesh.receiveShadow = true; lods.push({ mesh, near, far, reach }); }
+      if (!sky) { mesh.castShadow = mesh.receiveShadow = true; lods.push({ mesh, top, near, far, close, reach }); }
       root.add(mesh);
-      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); lods.push({ mesh: g, near: nearGlow, far: farGlow, reach }); }
+      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); lods.push({ mesh: g, top: topGlow, near: nearGlow, far: farGlow, close, reach }); }
     }
   }
   return spinners;

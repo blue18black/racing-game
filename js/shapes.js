@@ -1,5 +1,5 @@
 // 飾りの部品。大まかな形の指定(箱、筒、球など)から、細かい形を作る。
-// 細かさは3段階。0=指定のまま 1=遠く用 2=近く用。葉や雲はもこもこに、岩はごつごつに、箱は角を丸くする。
+// 細かさは4段階。0=指定のまま 1=遠く用 2=近く用 3=すぐ近く用(PCだけ)。葉や雲はもこもこに、岩はごつごつに、箱は角を丸くする。
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Euler, IcosahedronGeometry,
   Matrix4, Quaternion, SphereGeometry, TorusGeometry, Vector3,
@@ -7,8 +7,8 @@ import {
 
 import { FINE } from './models.js';
 
-const HI = FINE ? 1.4 : 1;                         // PCでは、縦横それぞれ1.4倍(ポリゴン数は約2倍)に細かくする
-const fit = (n) => Math.round(n * HI);
+const DENSE = FINE ? [1, 1.5, 1.6, 2.4] : [1, 1, 1, 1];                         // PCでは、縦横それぞれこの倍率で細かくする(ポリゴン数は2乗で増える)
+const fit = (n) => Math.round(n * DENSE[level]);
 let level = 2, light = false, count = 0;
 /** make を、決めた細かさで呼ぶ。glow は光る部品(陰影をつけない) */
 export function atDetail(to, make, glow = false) {
@@ -17,7 +17,7 @@ export function atDetail(to, make, glow = false) {
 }
 
 /** 近くで見る時だけ付ける、細かい部品(窓枠、石積み、びょうなど)。PCだけ */
-export const rich = (make) => (FINE && level === 2 ? make().flat(9) : []);
+export const rich = (make) => (FINE && level > 1 ? make().flat(9) : []);
 
 // ---------- なめらかなでこぼこ ----------
 const hash = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
@@ -28,43 +28,97 @@ export function noise3(x, y, z) {
 }
 
 // ---------- 細かい形 ----------
-/** 葉や雲。球の表面を、丸いふくらみの集まりにする */
-function blob(r, seed, leaf) {
-  const g = new IcosahedronGeometry(1, level === 2 ? fit(10) - 1 : fit(2)), p = g.attributes.position, n = g.attributes.normal, shade = new Float32Array(p.count);
-  const puff = (x, y, z) => { const a = 1 - Math.abs(noise3(x * 1.9 + seed, y * 1.9, z * 1.9) * 2 - 1), b = 1 - Math.abs(noise3(x * 4.6, y * 4.6 + seed, z * 4.6) * 2 - 1); const c = !leaf ? 0 : level === 2 ? noise3(x * 11, y * 11, z * 11 + seed) * 0.13 : 0.06; return (leaf ? 0.74 : 0.8) + a * 0.22 + b * (leaf ? 0.13 : 0.06) + c; };
-  const v = new Vector3(), a = new Vector3(), b = new Vector3(), q = new Vector3(), w = new Vector3(), e = level === 2 ? 0.07 / HI : 0.3 / HI;
+/** 球の表面を、向き v ごとの半径 f(v) まで動かす。[形, 半径の一覧] を返す。同じ頂点は1回だけ計算する */
+function radial(n, r, f, e) {
+  const g = new IcosahedronGeometry(1, n), p = g.attributes.position, m = g.attributes.normal, size = new Float32Array(p.count), known = new Map();
+  const v = new Vector3(), a = new Vector3(), b = new Vector3(), q = new Vector3(), w = new Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
-    a.set(-v.z, 0, v.x); if (a.lengthSq() < 1e-4) a.set(1, 0, 0); a.normalize(); b.crossVectors(v, a);
-    const d = puff(v.x, v.y, v.z);
-    const at = (dir, o) => { o.copy(v).addScaledVector(dir, e).normalize(); return o.multiplyScalar(puff(o.x, o.y, o.z)).addScaledVector(v, -d); };
-    at(a, q); at(b, w);
-    const m = q.cross(w); if (m.dot(v) < 0) m.negate();
-    m.normalize(); n.setXYZ(i, m.x, m.y, m.z); p.setXYZ(i, v.x * d * r, v.y * d * r, v.z * d * r);
-    shade[i] = leaf ? 0.6 + 0.3 * (v.y * 0.5 + 0.5) + (d - 0.95) * 1.9 : 0.8 + 0.2 * (v.y * 0.5 + 0.5) + (d - 0.95) * 0.6;          // 下側とへこみを暗くする
+    const key = (Math.round(v.x * 1e4) + 1e4) * 4e8 + (Math.round(v.y * 1e4) + 1e4) * 2e4 + Math.round(v.z * 1e4) + 1e4;
+    let k = known.get(key);
+    if (!k) {
+      a.set(-v.z, 0, v.x); if (a.lengthSq() < 1e-4) a.set(1, 0, 0); a.normalize(); b.crossVectors(v, a);
+      const d = f(v), at = (dir, o) => { o.copy(v).addScaledVector(dir, e).normalize(); return o.multiplyScalar(f(o)).addScaledVector(v, -d); };
+      at(a, q); at(b, w); q.cross(w); if (q.dot(v) < 0) q.negate(); q.normalize();
+      known.set(key, k = [d, q.x, q.y, q.z]);
+    }
+    size[i] = k[0]; m.setXYZ(i, k[1], k[2], k[3]); p.setXYZ(i, v.x * k[0] * r, v.y * k[0] * r, v.z * k[0] * r);
   }
-  g.userData.shade = shade;
-  return g;
+  g.deleteAttribute('uv');
+  return [g, size];
 }
+
+/** 丸いふくらみの集まり。向き v の表面までの距離を返す関数を作る */
+function lumps(seed, n, low, high) {
+  const L = [];
+  for (let k = 0; k < n; k++) {
+    const y = 1 - (2 * (k + 0.5)) / n, a = k * 2.39996 + seed, h = Math.sqrt(1 - y * y), at = 0.5 + hash(k, seed * 10 | 0, 1) * 0.12, r = low + hash(k, seed * 10 | 0, 2) * (high - low);
+    L.push([Math.cos(a) * h * at, y * at, Math.sin(a) * h * at, r * r - at * at]);
+  }
+  return (v) => {
+    let d = 0.74;
+    for (const [x, y, z, k] of L) { const b = v.x * x + v.y * y + v.z * z, q = k + b * b; if (b <= 0 || q <= 0) continue; const t = b + Math.sqrt(q), h = Math.max(0, 0.05 - Math.abs(t - d)); d = Math.max(t, d) + h * h * 5; }
+    return d;
+  };
+}
+
+/** 葉や雲。丸いふくらみを集めた形。木の葉は、表面に葉を1枚ずつ付ける */
+function blob(r, seed, leaf) {
+  const lump = lumps(seed, leaf ? 22 : 15, leaf ? 0.36 : 0.4, leaf ? 0.46 : 0.56), rough = leaf ? 0.07 : 0.025;
+  const f = (v) => lump(v) + (noise3(v.x * 7 + seed, v.y * 7, v.z * 7) - 0.5) * rough;
+  const [g, size] = radial(level > 1 ? fit(leaf ? 8 : r < 1 || r > 1.4 && r < 2.1 ? 6 : 12) - 1 : fit(3), r, f, level > 1 ? 0.03 : 0.12), n = size.length, shade = new Float32Array(n), p = g.attributes.position, m = g.attributes.normal;
+  for (let i = 0; i < n; i++) { const up = p.getY(i) / (r * size[i]); shade[i] = leaf ? 0.56 + 0.26 * (up * 0.5 + 0.5) + (size[i] - 0.92) * 1.5 : 0.84 + 0.16 * (up * 0.5 + 0.5) + (size[i] - 0.95) * 0.4; }      // 下側とへこみを暗くする
+  g.userData.shade = shade;
+  return leaf && FINE && level > 1 ? leaves(g, r, seed, f, shade) : g;
+}
+
+/** 葉を1枚ずつ、外向きに少し起こして付ける */
+function leaves(g, r, seed, f, shade) {
+  const n = Math.round((level === 3 ? 210 : 80) * r * r + 40), len = (level === 3 ? 0.4 : 0.56) * Math.min(1, 0.5 + r * 0.3), P = [], N = [], S = [];
+  const v = new Vector3(), t = new Vector3(), s = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3(), tip = new Vector3(), u = new Vector3(), w = new Vector3();
+  const put = (x, y, z, k) => {
+    u.subVectors(y, x); w.subVectors(z, x); u.cross(w).normalize(); if (u.dot(v) < 0) { [y, z] = [z, y]; u.negate(); }
+    u.addScaledVector(v, 1.3).normalize();
+    for (const q of [x, y, z]) { P.push(q.x, q.y, q.z); N.push(u.x, u.y, u.z); S.push(q === tip ? k * 1.16 : q === a ? k * 0.8 : k); }
+  };
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n, q = i * 2.39996 + seed, h = Math.sqrt(1 - y * y), R = (k) => hash(i, seed * 10 | 0, k), turn = R(1) * 6.283, k = len * (0.7 + R(2) * 0.6);
+    v.set(Math.cos(q) * h, y, Math.sin(q) * h);
+    const d = f(v);
+    t.set(-v.z, 0, v.x); if (t.lengthSq() < 1e-4) t.set(1, 0, 0); t.normalize(); s.crossVectors(v, t);
+    t.multiplyScalar(Math.cos(turn)).addScaledVector(s, Math.sin(turn)); t.y -= 0.25;
+    t.addScaledVector(v, 0.42 + R(3) * 0.4).normalize(); s.crossVectors(t, v).normalize();
+    a.copy(v).multiplyScalar(d * r - 0.02);
+    tip.copy(a).addScaledVector(t, k);
+    b.copy(a).addScaledVector(t, k * 0.45).addScaledVector(v, k * 0.1); c.copy(b).addScaledVector(s, k * -0.3); b.addScaledVector(s, k * 0.3);
+    const light = (0.64 + 0.26 * (y * 0.5 + 0.5) + (d - 0.92) * 1.4) * (0.88 + R(4) * 0.34);
+    put(a, b, tip, light); put(a, c, tip, light * 0.93);
+  }
+  const join = (x, y) => { const o = new Float32Array(x.length + y.length); o.set(x); o.set(y, x.length); return o; }, o = new BufferGeometry();
+  o.setAttribute('position', new BufferAttribute(join(g.attributes.position.array, P), 3)); o.setAttribute('normal', new BufferAttribute(join(g.attributes.normal.array, N), 3));
+  o.userData.shade = join(shade, S);
+  return o;
+}
+
+/** 丸いサボテン。縦のみぞを付ける */
+const ribbed = (r) => { const f = (v) => 0.9 + 0.1 * Math.abs(Math.cos(Math.atan2(v.z, v.x) * 7)) ** 0.6 * Math.sqrt(Math.max(0, 1 - v.y * v.y)), [g, size] = radial(level > 1 ? fit(12) : fit(4), r, f, 0.03); g.userData.shade = size.map((d) => 0.5 + (d - 0.9) * 6); return g; };
 
 /** 岩。球を何枚かの平面で切り落とす */
 function stone(r, seed) {
-  const g = new IcosahedronGeometry(1, level === 2 ? fit(7) - 1 : fit(2)), p = g.attributes.position, v = new Vector3(), cuts = [];
-  for (let k = 0; k < 13; k++) cuts.push({ n: new Vector3(hash(k, seed, 1) - 0.5, hash(k, seed, 2) - 0.5, hash(k, seed, 3) - 0.5).normalize(), d: 0.7 + hash(k, seed, 4) * 0.2 });
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    let d = 1;
-    for (const c of cuts) { const k = v.dot(c.n); if (k * d > c.d) d = c.d / k; }
-    d *= 0.97 + noise3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.06;
-    p.setXYZ(i, v.x * d * r, v.y * d * r, v.z * d * r);
-  }
-  g.computeVertexNormals();
-  return g;
+  const cuts = [];
+  for (let k = 0; k < 17; k++) cuts.push([new Vector3(hash(k, seed, 1) - 0.5, hash(k, seed, 2) - 0.5, hash(k, seed, 3) - 0.5).normalize(), 0.7 + hash(k, seed, 4) * 0.2]);
+  const f = (v) => {
+    let d = 1, near = 1;                                            // near = 2番目に近い面。角を少しだけ丸める
+    for (const [n, at] of cuts) { const k = v.dot(n); if (k <= 0) continue; const t = at / k; if (t < d) { near = d; d = t; } else if (t < near) near = t; }
+    const h = Math.max(0, 0.04 - (near - d));
+    return (d - h * h * 5) * (0.97 + noise3(v.x * 5 + seed, v.y * 5, v.z * 5) * 0.05 + noise3(v.x * 16, v.y * 16 + seed, v.z * 16) * 0.018);
+  };
+  return radial(level > 1 ? fit(r < 0.45 ? 3 : r < 1 ? 5 : 9) - 1 : fit(r < 0.45 ? 2 : 3), r, f, level > 1 ? 0.025 : 0.1)[0];
 }
 
 /** とがった岩。円すいや円柱の面を、内側へ削る */
 function crag(top, bottom, h, seed, depth = 0.2) {
-  const g = new CylinderGeometry(top, bottom, h, fit(level === 2 ? 26 : 12), fit(level === 2 ? 14 : 5)).toNonIndexed(), p = g.attributes.position, big = Math.max(top, bottom);
+  const g = new CylinderGeometry(top, bottom, h, fit(level > 1 ? 26 : 12), fit(level > 1 ? 14 : 5)).toNonIndexed(), p = g.attributes.position, big = Math.max(top, bottom);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), c = Math.cos(a) * 1.7, s = Math.sin(a) * 1.7;
     const k = 1 - depth * (Math.abs(noise3(c + seed, y / big * 0.8, s) * 2 - 1) * 1.2 + noise3(c * 3, y / big * 3 + seed, s * 3) * 0.4);
@@ -104,7 +158,7 @@ function softBox(w, h, d) {
 
 /** もみの木の段。すそを波打たせる */
 function skirt(r, h) {
-  const g = new ConeGeometry(r, h, fit(level === 2 ? 40 : 14), fit(level === 2 ? 5 : 2)), p = g.attributes.position;
+  const g = new ConeGeometry(r, h, fit(level > 1 ? 40 : 14), fit(level > 1 ? 5 : 2)), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const t = 0.5 - p.getY(i) / h, a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.13 * t * Math.sin(a * 10) - 0.12 * Math.sin(t * Math.PI);
     p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) + 0.1 * t * h * Math.sin(a * 10));
@@ -120,23 +174,24 @@ function touched(geo) {
   for (let i = 0; i < p.length; i++) if (Math.abs(p[i] - q[i]) > 1e-4) return true;
   return false;
 }
-const sides = (n, arc = Math.PI * 2) => Math.max(1, Math.ceil(((level === 2 ? n : n * 0.45) * HI * arc) / (Math.PI * 2)));
+const sides = (n, arc = Math.PI * 2) => Math.max(1, Math.ceil(((level > 1 ? n : n * 0.45) * DENSE[level] * arc) / (Math.PI * 2)));
 
 function refine(geo, green, pale) {
   const P = geo.parameters, seed = ++count * 7.31;
   if (!level || !P) return null;
-  if (geo.type === 'IcosahedronGeometry') return P.detail ? blob(P.radius, seed, !pale) : null;
+  if (geo.type === 'IcosahedronGeometry') return P.detail === 2 ? ribbed(P.radius) : P.detail ? blob(P.radius, seed, !pale) : null;
   if (geo.type === 'DodecahedronGeometry') return light ? null : stone(P.radius, count);
   if (!MAKERS[geo.type] || touched(geo)) return null;
-  if (geo.type === 'BoxGeometry') return level === 2 && !light && Math.min(P.width, P.height, P.depth) > 0.18 && P.widthSegments === 1 ? softBox(P.width, P.height, P.depth) : null;
-  if (geo.type === 'SphereGeometry') return new SphereGeometry(P.radius, sides(P.radius < 0.3 ? 14 : 28, P.phiLength), sides(P.radius < 0.3 ? 20 : 36, P.thetaLength), P.phiStart, P.phiLength, P.thetaStart, P.thetaLength);
-  if (geo.type === 'TorusGeometry') return new TorusGeometry(P.radius, P.tube, sides(12), sides(56, P.arc), P.arc);
+  if (geo.type === 'BoxGeometry') return level > 1 && !light && Math.min(P.width, P.height, P.depth) > 0.18 && P.widthSegments === 1 ? softBox(P.width, P.height, P.depth) : null;
+  const small = P.radius < 0.12 ? 0.24 : P.radius < 0.3 ? 0.36 : P.radius < 0.8 ? 0.75 : 1;                     // 小さい物は、面を増やしても見えない
+  if (geo.type === 'SphereGeometry') return new SphereGeometry(P.radius, sides(28 * small, P.phiLength), sides(34 * small, P.thetaLength), P.phiStart, P.phiLength, P.thetaStart, P.thetaLength);
+  if (geo.type === 'TorusGeometry') return new TorusGeometry(P.radius, P.tube, sides(P.tube < 0.07 ? 4 : P.tube < 0.2 ? 6 : 12), sides(P.radius < 0.6 ? 22 : P.radius < 6 ? 44 : 64, P.arc), P.arc);
   const cone = geo.type === 'ConeGeometry', bottom = cone ? P.radius : P.radiusBottom, top = cone ? 0 : P.radiusTop, whole = P.thetaLength > 6.28, n = P.radialSegments;
   if (whole && n <= 4) return null;                                   // 四角い柱や屋根
   if (whole && cone && n <= 6 && bottom > 0.55 && !light) return crag(0, bottom, P.height, seed);
   if (whole && cone && n === 8 && green) return skirt(bottom, P.height);
   if (whole && !cone && n === 5 && bottom > 0.35) return null;        // 氷の結晶
-  return new CylinderGeometry(top, bottom, P.height, sides(Math.max(bottom, top) < 0.2 ? 12 : 30, P.thetaLength), 1, P.openEnded, P.thetaStart, P.thetaLength);
+  return new CylinderGeometry(top, bottom, P.height, sides(Math.max(bottom, top) < 0.07 ? 5 : Math.max(bottom, top) < 0.2 ? 9 : 30, P.thetaLength), 1, P.openEnded, P.thetaStart, P.thetaLength);
 }
 
 const col = new Color();
@@ -156,7 +211,7 @@ export function part(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1
 
 /** 雪山。尾根と谷を刻み、高い所と平らな所に雪をのせる */
 export function mountain(r, h, rock, snow, pos, seed, line = 0.45) {
-  const N = fit(level === 2 ? 120 : 48), M = fit(level === 2 ? 56 : 20), p = [], at = (i, j) => {
+  const N = fit(level > 1 ? 120 : 48), M = fit(level > 1 ? 56 : 20), p = [], at = (i, j) => {
     const a = (i / N) * Math.PI * 2, t = j / M, c = Math.cos(a), s = Math.sin(a);
     const ridge = 1 - Math.abs(noise3(c * 2.3 + seed, t * 1.5, s * 2.3) * 2 - 1), fine = noise3(c * 6 + seed, t * 7, s * 6) * 0.7 + noise3(c * 15, t * 17 + seed, s * 15) * 0.3;
     const k = t * r * (0.74 + ridge * 0.3 + fine * 0.13 * t);
@@ -176,7 +231,7 @@ export function mountain(r, h, rock, snow, pos, seed, line = 0.45) {
 }
 /** 山肌を流れる溶岩。まん中ほど明るく盛り上がり、うねりながら広がる。円すいの面(高さ top で半径 r0、1m下がるごとに slope 広がる)にそう */
 export function lava(angle, width, top, bottom, r0, slope, seed) {
-  const N = fit(level === 2 ? 44 : 14), M = level === 2 ? 8 : 4, P = [], C = [], hot = new Color(0xffe27a), warm = new Color(0xff8a22), edge = new Color(0xc93410), o = new Color();
+  const N = fit(level > 1 ? 44 : 14), M = fit(level > 1 ? 8 : 4), P = [], C = [], hot = new Color(0xffe27a), warm = new Color(0xff8a22), edge = new Color(0xc93410), o = new Color();
   const at = (i, j) => {
     const t = i / N, u = (j / M) * 2 - 1, y = top + (bottom - top) * t, flow = noise3(t * 9 + seed, seed, 0) - 0.5, w = width * (0.42 + t * 0.62) * (0.8 + noise3(seed, t * 13, u > 0 ? 3 : 8) * 0.5);
     const r = r0 + (top - y) * slope, dome = Math.sqrt(1 - u * u * 0.999), a = angle + flow * 0.2 * Math.min(1, t * 4) + (u * w) / r, k = r - 0.7 + dome * (1.5 + noise3(t * 30, u * 2, seed) * 0.5);

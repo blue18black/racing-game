@@ -3,7 +3,9 @@
 //   npm install puppeteer-core   (このリポジトリの外のフォルダで。NODE_PATH では読めないので、そこへこのファイルを写して実行する)
 //   node shoot_courses.mjs <保存先> [コースid ...]
 // 環境変数: GAME_URL(ゲームの場所)、CHROME(Chrome の場所)
+// ステージや車の形を変えたら、撮り直すこと。写真なので、ひとりでには新しくならない
 import puppeteer from 'puppeteer-core';
+import { writeFileSync } from 'node:fs';
 
 // 撮る場所。コースを16等分した何番目から撮るか。偶数は右側、奇数は左側。4で割った余りが2と3なら、向かってくる車を撮る
 const SPOTS = { soyokaze: 14, kamome: 11, yuyake: 10, saboten: 1, konayuki: 3, neon: 5, fusha: 4, maguma: 1, todai: 1, iseki: 0, aurora: 6, kumo: 7, highway: 2, coaster: 6, yogan: 3, tenku: 2 };
@@ -12,9 +14,11 @@ const [out, ...only] = process.argv.slice(2), sleep = (ms) => new Promise((r) =>
 
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage();
-await page.setViewport({ width: 1920, height: 1080 });
+await page.setViewport({ width: 1280, height: 720 });
 await page.goto(`${process.env.GAME_URL || 'http://localhost:8000/'}?debug=menu`);
-await page.waitForSelector('#loading.done', { timeout: 60000 });
+await page.waitForSelector('#loading.ask, #loading.done', { timeout: 60000 });
+if (await page.$('#loading.ask')) await page.mouse.click(300, 200);
+await page.waitForFunction(() => window.game?.flow && document.querySelector('#loading.done'), { timeout: 60000 });
 await page.addStyleTag({ content: '#menu,#hud,#touch,#iris,#hudButtons,#loading{display:none!important}' });
 for (const id of only.length ? only : Object.keys(SPOTS)) {
   await page.evaluate(async (id, cars) => {
@@ -31,6 +35,17 @@ for (const id of only.length ? only : Object.keys(SPOTS)) {
       Object.assign(k, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: 20, grounded: true });
       k.savePrev(); t.locate(k.x, k.z, m.i, k.loc);
     });
+    // 遠くの物まで、いちばん細かい形にする。影も、写る所だけに集めてくっきりさせる
+    const w = game.stage.world, update = w.update;
+    w.update = (time) => { update(time); w.setDetail(null); };
+    w.root.traverse((o) => { if (o.isMesh) o.visible = true; });
+    w.root.traverse((o) => {
+      if (!o.isDirectionalLight || !o.castShadow) return;
+      const d = o.position.clone().sub(o.target.position), m = t.pointAt(s + dir * 45, 0), v = o.shadow.camera;
+      o.target.position.set(m.x, m.y, m.z); o.position.copy(o.target.position).add(d);
+      for (const x of [o, o.target]) { x.updateMatrix(); x.updateMatrixWorld(true); }
+      Object.assign(v, { left: -130, right: 130, top: 130, bottom: -130 }); v.updateProjectionMatrix(); R.shadowMap.needsUpdate = true;
+    });
     R.render = (scene, cam) => {
       if (cam === c) {
         c.position.set(a.x, Math.max(a.y, q.y) + 9.5, a.z); c.lookAt(q.x, q.y + 4.5, q.z); c.fov = 46; c.updateProjectionMatrix(); c.updateMatrixWorld();
@@ -40,10 +55,20 @@ for (const id of only.length ? only : Object.keys(SPOTS)) {
     };
   }, SPOTS[id] ?? 1);
   await sleep(900);
-  await page.screenshot({ path: `${out}/${id}.webp`, type: 'webp', quality: 80 });
-  await page.setViewport({ width: 560, height: 315 }); await sleep(250);
-  await page.screenshot({ path: `${out}/${id}.s.webp`, type: 'webp', quality: 80 });
-  await page.setViewport({ width: 1920, height: 1080 });
+  // 2倍の大きさで描いてから縮めて、ふちをなめらかにする
+  const shots = await page.evaluate(async () => {
+    const R = game.renderer, cam = game.chase.camera, res = [];
+    R.setPixelRatio(1); R.setSize(5120, 2880, false); cam.aspect = 16 / 9; R.render(game.scene, cam);
+    let from = R.domElement;
+    for (const [w, h, q] of [[2560, 1440, 0.82], [800, 450, 0.82]]) {
+      const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = w; c.height = h; x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, w, h);
+      res.push(c.toDataURL('image/webp', q).split(',')[1]); from = c;
+    }
+    dispatchEvent(new Event('resize'));
+    return res;
+  });
+  shots.forEach((d, i) => writeFileSync(`${out}/${id}${i ? '.s' : ''}.webp`, Buffer.from(d, 'base64')));
+  console.log(id, shots.map((d) => Math.round(d.length * 0.75 / 1024) + 'KB').join(' '));
   await page.evaluate(() => game.flow.app.skipIntro());
   await sleep(150);
 }

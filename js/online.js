@@ -132,7 +132,7 @@ export class Online {
     const list = h('div.members', {}, this.players.map((p) => h(`div${p.id === this.my ? '.me' : ''}`, {}, thumb(p.car), h('b', {}, p.name), p.id === 0 && h('em', {}, 'ホスト'), h('strong', {}, `${p.points}`))),
       Array.from({ length: Math.max(0, N.max - this.players.length) }, () => h('div.empty', {}, S.cpu ? 'CPU' : 'あき')));
     const invite = h('button.invite', { onclick: () => this._invite(invite) }, 'さそうリンクを送る');
-    const start = h('button.go', { onclick: () => this._start(), disabled: !host || this.racing || (this.players.length < 2 && !S.cpu) }, this.racing ? 'レース中…' : host ? 'レースをはじめる' : 'ホストが始めるのを待っています');
+    const start = h(`button.go${host || this.racing ? '' : '.long'}`, { onclick: () => this._start(), disabled: !host || this.racing || (this.players.length < 2 && !S.cpu) }, this.racing ? 'レース中…' : host ? 'レースをはじめる' : 'ホストが始めるのを待っています');
     const classes = Object.keys(CLASS).filter((c) => c !== 'mirror' || save.mirrorOpen);
     const next = () => { S.classId = classes[(classes.indexOf(S.classId) + 1) % classes.length]; this._changed(); };
     this.ui.open('room', { scenery: true, sub: 'オンライン', title: `部屋 ${this.code}`, back: () => this.leave(), focus: host && !start.disabled ? start : invite },
