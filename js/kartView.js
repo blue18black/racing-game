@@ -144,7 +144,7 @@ export class KartView {
     this._splash(k);
 
     const h = Math.max(0, this.pos.y - l.y);
-    this.shadow.visible = !l.void && h < 8 && this.pos.y > l.y - 1;
+    this.shadow.visible = !this.car.cfg.swim && !l.void && h < 8 && this.pos.y > l.y - 1;       // 泳ぐ人は水面があるので、影は付けない
     const fade = Math.max(0.35, 1 - h * 0.14);
     this.shadow.position.set(this.pos.x, l.y + 0.04, this.pos.z);
     this.shadow.quaternion.copy(this.group.quaternion);
