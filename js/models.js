@@ -102,7 +102,7 @@ function rig(scene, clips, cfg) {
   const motion = new Motion(scene, clips), rider = new Rider(scene);
   motion.wheels = []; motion.siren = [];           // 車輪とサイレンは animateCar で動かす
   for (const m of [motion.liquid, motion.poolMat, motion.dropMat]) if (m) m.userData.keep = true;       // 水の色は、車体の色の効果で変えない
-  const legs = ['run', 'walk', 'sweep', 'stilt'].includes(rider.gait) || clips.some((c) => c.name === 'gallop');       // 人や馬が走って進む
+  const legs = ['run', 'walk', 'sweep', 'stilt', 'swim'].includes(rider.gait) || clips.some((c) => c.name === 'gallop');       // 人や馬が走ったり泳いだりして進む
   return { motion, rider, legs, wait: 0 };
 }
 
@@ -175,7 +175,7 @@ const spin = new Quaternion(), LATERAL = new Vector3(1, 0, 0);
  * 体の動きのために dt と、空中か、ドリフトの向き、地面からの高さ、見える距離か(live)、進む向き(景色が動かない画面だけ)も受け取る
  */
 export function animateCar(car, distance, steer, time = 0, ratio = 0, rev = 0, { dt = 0, air = false, drift = 0, height = 0, live = true, heading } = {}) {
-  // 足で進む乗り物は、空ぶかしの代わりに、その場で足踏みする
+  // 足で進む乗り物は、空ぶかしの代わりに、その場で足踏みする(泳ぐ人はその場でクロール)
   const march = !!car.rig?.legs && rev > 0 && ratio < 0.15, pace = march ? Math.max(ratio, Math.min(0.85, rev / dt / 15)) : ratio;
   if (car.rig?.legs) rev = 0;
   for (const w of car.wheels) {
