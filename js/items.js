@@ -318,7 +318,7 @@ export class Items {
     if (!o || s.age > 45) { this._remove(s); return; }
     const k = o.kart, t = this.track;
     if (s.loc.s === undefined) t.locate(s.x, s.z, s.loc.i, s.loc);
-    this._chase(dt, s, k, I.blueSpeed, 5);
+    this._chase(dt, s, k, I.blueSpeed, I.blueTurn);
     s.x += s.vx * dt; s.z += s.vz * dt; s.yaw = Math.atan2(s.vx, s.vz);
     const l = t.locate(s.x, s.z, s.loc.i, s.loc);
     const far = Math.hypot(k.x - s.x, k.z - s.z), gap = mod(k.loc.s - l.s + t.length / 2, t.length) - t.length / 2;

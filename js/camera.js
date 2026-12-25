@@ -18,6 +18,8 @@ export class ChaseCamera {
     this.y = view.kart.y;
     this.fov = C.fov;
     this.pull = 0;
+    this.holding = false;              // 後ろにアイテムを構えている間 true
+    this.hold = 0;
     this.orbit = 0;                    // ゴール後に前へ回り込む角度
     this.orbiting = false;
     this.rear = false;                 // 後ろを見ている間 true
@@ -26,6 +28,15 @@ export class ChaseCamera {
     const s = view.car.size;
     this.back = Math.max(-1.3, s.z / 2 - 1.35);
     this.up = Math.max(-0.4, (s.y - 1.3) * 0.6) + Math.max(0, s.y - 2.3) * 2.4;    // トラックやロボは、屋根ごしに前が見える高さまで上げる
+    this.room = this._room(view.kart);
+  }
+
+  /** 後ろに構えたアイテムが画面の下にはみ出さないように、あとどれだけ引けばよいか。大きい車ほど長い */
+  _room(k) {
+    const h = C.height + this.up, drop = h - C.lookHeight - this.up * 0.7, item = k.reach + k.radius + 1.2, half = Math.tan((C.fov + C.fovSpeed) * Math.PI / 360);
+    let dist = C.distance + this.back, more = 0;
+    while (more < 6 && Math.tan(Math.atan2(h, dist + more - item) - Math.atan2(drop, dist + more + C.lookAhead)) > half * 0.96) more += 0.05;
+    return more;
   }
 
   update(dt, view, time) {
@@ -40,12 +51,13 @@ export class ChaseCamera {
 
     const boosting = k.boost > 0;
     this.pull = damp(this.pull, boosting ? C.boostPullBack : 0, 6, dt);
+    this.hold = damp(this.hold, this.holding ? this.room : 0, 4, dt);
     const ratio = Math.min(1, Math.max(0, k.speed / k.maxSpeed));
     this.fov = damp(this.fov, C.fov + ratio * C.fovSpeed + (boosting ? C.fovBoost : 0), C.fovResponse, dt);
 
     if (this.orbiting) this.orbit = damp(this.orbit, 2.5, 1.1, dt);
     const rear = this.rear && !this.orbiting && !k.rescue;
-    const angle = this.yaw + (rear ? Math.PI : this.orbit), dist = C.distance + this.back + this.pull, fx = Math.sin(angle), fz = Math.cos(angle);
+    const angle = this.yaw + (rear ? Math.PI : this.orbit), dist = C.distance + this.back + this.pull + (rear ? 0 : this.hold), fx = Math.sin(angle), fz = Math.cos(angle);
     const ahead = C.lookAhead * (rear ? 1 : Math.max(0, Math.cos(this.orbit)));
     const cam = this.camera;
     cam.position.set(p.x - fx * dist, this.y + C.height + this.up, p.z - fz * dist);

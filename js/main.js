@@ -292,7 +292,7 @@ async function boot() {
       race.items.events.length = 0;
       if (stage.party.popped) audio.sfx('firework');
       if (stage.splashed && racing) audio.sfx('splash');
-      if (racing) { chase.rear = !!state.rear; chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
+      if (racing) { chase.rear = !!state.rear; chase.holding = race.items.shots.some((s) => s.held && s.owner === race.player); chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
       else if (net) { introCamera.update(dt); if (net.clock() >= 0) app.skipIntro(); }
       else if (introCamera.update(dt)) app.skipIntro();
     }
