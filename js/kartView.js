@@ -96,7 +96,7 @@ export class KartView {
 
     // 地面の傾きに合わせる
     if (k.grounded) {
-      const t = k.track, a = {}, hint = l.i;
+      const t = k.track, a = { wide: l.wide }, hint = l.i;
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), e = Math.max(0.6, this.halfL * 0.7);
       const y1 = t.locate(k.x + fx * e, k.z + fz * e, hint, a).y, y0 = t.locate(k.x - fx * e, k.z - fz * e, hint, a).y;
       const slope = Math.max(-0.5, Math.min(0.5, (y1 - y0) / (2 * e)));

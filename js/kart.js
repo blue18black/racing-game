@@ -13,9 +13,9 @@ export class Kart {
     this.speedMul = 1;         // CPUの速さの補正
     this.weight = 1 + (car.stats.weight - 3) * CONFIG.collision.weightStep;
     this.applyStats();
+    this.loc = {};
     this.setSize(1.6, 3);
     this.resetItems();
-    this.loc = {};
     this.events = [];          // 効果用に「何が起きたか」を伝える
     this.placeAt(-8, 0);
   }
@@ -29,6 +29,7 @@ export class Kart {
     this.size = k;
     [this.halfW, this.halfL, this.tall] = this.full.map((v) => v * k);
     this.radius = this.halfW; this.reach = Math.max(0, this.halfL - this.halfW);       // 車のまわりを回る物の輪や、車間を測るとき用
+    this.loc.wide = this.halfW + 0.4;                  // ジャンプ台の端に、車体の一部でもかかれば乗れるように
   }
 
   /** アイテムの効果とコインを、レース開始の状態に戻す */
@@ -213,7 +214,9 @@ export class Kart {
     if (this.hopWait <= 0 || !input.jump) { this.hopWait = 0; this._hop(); }
   }
 
+  /** ジャンプアクション。いきおいがないときは、タイミングが合っていても出ない */
   _startTrick() {
+    if (this.speed < this.maxSpeed * B.trickSpeed) return;
     this.trickReady = true;
     this.trick = 0.55;
     this.emit('trick');

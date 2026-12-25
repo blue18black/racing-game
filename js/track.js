@@ -195,16 +195,17 @@ export class Track {
     const a = Math.abs(out.d);
     out.onRoad = a <= out.hw + CURB_WIDTH;
     out.void = out.edge === EDGE_DROP && a > out.limit;
-    out.ramp = this.rampHeight(out.s, out.d);
+    out.ramp = this.rampHeight(out.s, out.d, out.wide);
     out.y = L(this.py) + out.ramp;
     return out;
   }
 
-  rampHeight(s, d) {
+  /** ジャンプ台の高さ。wide は車の幅の分で、中心が台の外でも、車体がかかっていれば乗れる */
+  rampHeight(s, d, wide = 0) {
     for (const r of this.ramps) {
       const a = mod(s - r.s, this.length);
       if (a > r.length) continue;
-      const side = r.width / 2 - Math.abs(d - r.d);
+      const side = r.width / 2 + wide - Math.abs(d - r.d);
       if (side <= 0) continue;
       return r.height * (a / r.length) * Math.min(1, side / 0.5);
     }
