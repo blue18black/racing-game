@@ -103,7 +103,8 @@ export class Ui {
       if (along > 4 && (!side || lined)) { const cost = along + off * (lined ? 0.6 : 2.5); if (!best || cost < best.cost) best = { b, cost }; }
       if (along < -4 && lined) { const cost = along + off * 0.6; if (!far || cost < far.cost) far = { b, cost }; }
     }
-    const to = best?.b || far?.b;
+    let to = best?.b || far?.b;
+    if (to && to.parentNode !== now.parentNode && to.parentNode.current) to = to.parentNode.current;       // ほかの列から戻るときは、その列で選んであるもの
     if (to) { to.focus(); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
 }

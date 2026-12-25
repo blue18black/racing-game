@@ -93,7 +93,7 @@ aside li { display:grid; grid-template-columns:7.2em 1fr; align-items:center; fo
 aside u { flex:1; height:clamp(7px,1.5vmin,13px); background:rgba(255,255,255,.17); transform:skewX(-20deg); border-radius:2px; transition:background-color .15s; } aside u.on { background:var(--gold); }
 
 /* カップとコース */
-#menu.cups, #menu.courseList { background:linear-gradient(rgba(7,14,38,.72),rgba(7,14,38,.12) 34%,transparent 52%,rgba(7,14,38,.82)); }
+#menu.cups { background:linear-gradient(rgba(7,14,38,.72),rgba(7,14,38,.12) 34%,transparent 52%,rgba(7,14,38,.82)); }
 .cups .row { display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(6px,1.2vmin,14px); }
 .cup { min-width:0; padding:clamp(6px,1.4vmin,16px) clamp(8px,2vmin,24px); display:flex; align-items:center; gap:clamp(6px,1.5vmin,18px); text-align:left; }
 .cup .icon svg { width:clamp(28px,7.4vmin,74px); display:block; } .cup b { flex:1; font-size:clamp(11px,2.7vmin,27px); line-height:1.15; } .cup .won svg { width:clamp(22px,5.4vmin,52px); display:block; }
@@ -105,8 +105,9 @@ aside u { flex:1; height:clamp(7px,1.5vmin,13px); background:rgba(255,255,255,.1
 .shot { position:relative; min-width:0; padding:0 !important; aspect-ratio:16/9; max-height:30vh; width:100%; overflow:hidden; border-radius:clamp(6px,1.2vmin,12px) !important; text-align:left; background:var(--night); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.2),0 6px 22px rgba(4,8,24,.4); transition:transform .16s; }
 .shot img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; } .shot::after { content:""; position:absolute; inset:0; border-radius:inherit; background:linear-gradient(transparent 45%,rgba(7,14,38,.88)); box-shadow:inset 0 0 0 2px rgba(255,255,255,.22); }
 .shot b { position:absolute; z-index:1; left:7%; right:4%; bottom:7%; color:#fff; font-size:clamp(10px,2.1vmin,21px); line-height:1.2; text-shadow:0 1px 5px rgba(4,8,24,.9); }
-.shot.on::after, .shot:focus::after { box-shadow:inset 0 0 0 clamp(3px,.6vmin,6px) var(--yellow); } #menu .shot:focus { transform:translateY(-1.4vmin) scale(1.03); z-index:1; background:var(--night); box-shadow:0 14px 34px rgba(4,8,24,.6); }
+div.shot.on::after, .shot:focus::after { box-shadow:inset 0 0 0 clamp(3px,.6vmin,6px) var(--yellow); } #menu .shot:focus { transform:translateY(-1.4vmin) scale(1.03); z-index:1; background:var(--night); box-shadow:0 14px 34px rgba(4,8,24,.6); }
 .flip .shot img, .shot.flip img { transform:scaleX(-1); } .cups .shot:not(.on) { filter:brightness(.72); }
+#menu .cup.on:not(:focus) { box-shadow:inset 0 0 0 clamp(3px,.5vmin,5px) var(--yellow); }
 
 /* コース紹介 */
 #menu.intro { background:linear-gradient(transparent 58%,rgba(7,14,38,.6)); } #menu .skip { position:fixed; inset:0; background:none; box-shadow:none; border-radius:0; }
@@ -148,4 +149,4 @@ aside u { flex:1; height:clamp(7px,1.5vmin,13px); background:rgba(255,255,255,.1
   .cups .row, .shots { grid-template-columns:repeat(2,1fr); }
   .list main { align-items:center; padding:0; } .big, .classes .big { width:86vw; grid-template-columns:1fr auto; row-gap:4px; } .big small { grid-column:1/-1; grid-row:2; }
 }
-@media (max-height:430px) { .cups .now b, .courseList .now b { font-size:clamp(18px,6.4vmin,30px); } .now .map { width:14vmin; } .shot { max-height:27vh; } }
+@media (max-height:430px) { .cups .now b { font-size:clamp(18px,6.4vmin,30px); } .now .map { width:14vmin; } .shot { max-height:27vh; } }
