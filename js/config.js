@@ -169,7 +169,7 @@ export const CONFIG = {
     blastJump: 11,          // 爆発で飛び上がる速さ
     spinTime: 1.1,          // スピンして動けない時間
     blastTime: 1.6,         // 爆発で飛ばされたとき
-    guardTime: 1.6,         // 立ち直った後、続けて攻撃を受けない時間
+    guardTime: 0.8,         // 立ち直った後、続けて攻撃を受けない時間
 
     mushroomTime: 1.35,
     starTime: 7.5, starSpeed: 1.14,
@@ -189,7 +189,7 @@ export const CONFIG = {
     squidTime: 1.05,        // イカが現れてからスミを吐くまで
     throwSpeed: 34.5, throwRise: 33.2,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
     throwGravity: 75, throwFall: 1.3,      // 投げた物にかかる重力と、落ちるときに強める倍率。車より重くして、すばやく落とす
-    bombFuse: 2.7, bombRadius: 7.5,
+    bombFuse: 2.7, bombRadius: 7.5, blastStay: 0.65,   // blastStay = 爆風が残り、入った車を巻き込む時間
     shotLife: 12, bananaLife: 60,
     looseLife: 8,           // サンダーで落ちた物が、ポンと消えるまでの時間
 

@@ -73,6 +73,10 @@ export class KartView {
     this.rocket.scale.setScalar(Math.max(0.95, Math.min(1.5, car.size.z / 2.4)));
     this.rocket.visible = false;
     this.body.add(this.rocket);
+    const jet = new Flame(0.33);                      // ロケットのときの火は、車ではなくロケットの噴射口から出す
+    jet.mesh.position.set(0, 0.55, -0.88);
+    this.rocket.add(jet.mesh);
+    this.jets = [jet];
     this.soot = 0;                     // スミで黒くなっている度合い
     this.shining = false; this.scale = 1; this.flat = 0; this.fxTime = 0;
     if (theme.lamps) this.group.add(this.beam = makeHeadlight(this.halfW, this.halfL));
@@ -358,7 +362,7 @@ export class KartView {
   _ignite() {
     const k = this.kart, [hot, cool, , big] = FLAMES[this.flameKind];
     const fx = Math.sin(this.yaw - this.driftAngle), fz = Math.cos(this.yaw - this.driftAngle);
-    for (const f of this.flames) {
+    for (const f of this.outlets) {
       const v = f.mesh.getWorldPosition(this.tmp);
       this.fx.particles.spawn(v.x, v.y, v.z, k.vx * 0.92, 0, k.vz * 0.92, { color: cool, size: 0.4, life: 0.2, grow: 9 * this.size, alpha: 0.8, kind: KIND.RING });
       this.fx.particles.spawn(v.x, v.y, v.z, k.vx, 0, k.vz, { color: hot, size: 2.8 * big * this.size, life: 0.16, kind: KIND.GLOW });
@@ -367,14 +371,18 @@ export class KartView {
     }
   }
 
+  /** 今、火が出る所 */
+  get outlets() { return this.kart.bullet > 0 ? this.jets : this.flames; }
   _flames(dt, time) {
     const k = this.kart, on = k.boost > 0;
     // 点火で大きく伸び、終わりぎわは細くなって消える
     const target = on ? Math.min(1, 0.55 + k.boost * 1.2) : 0;
     this.flamePower = damp(this.flamePower, target, on ? 7 : 12, dt);
+    const fly = this.kart.bullet > 0;
+    for (const f of fly ? this.flames : this.jets) f.mesh.visible = false;
     const [hot, cool, len, big] = FLAMES[this.flameKind];
-    for (const f of this.flames) {
-      f.set(time, this.flamePower * big, len * this.size, hot, cool);
+    for (const f of this.outlets) {
+      f.set(time, this.flamePower * big, fly ? 2 : len * this.size, hot, cool);
       if (!f.mesh.visible || !this.near) continue;
       const v = f.mesh.getWorldPosition(this.tmp), s = this.flamePower * this.size;
       this.fx.particles.flash(v.x, v.y, v.z, cool, (1.5 + Math.sin(time * 50) * 0.12) * s, 0.55);
@@ -415,7 +423,7 @@ export class KartView {
 
     if (k.boost > 0) {                                              // 炎から散る火の粉
       const [hot, cool] = FLAMES[this.flameKind];
-      for (const f of this.flames) {
+      for (const f of this.outlets) {
         const v = f.mesh.getWorldPosition(this.tmp);
         this.fx.sparks.spawn(v.x, v.y, v.z, k.vx * 0.45 + rnd() * 4, rnd() * 3 + 1, k.vz * 0.45 + rnd() * 4, { color: Math.random() < 0.5 ? hot : cool, life: 0.3, gravity: 5, width: 0.014 });
       }

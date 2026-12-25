@@ -33,6 +33,7 @@ export class Items {
     this.events = [];                  // 効果用に「何が起きたか」を伝える
     this.shots = [];                   // 飛んでいるもの、置いてあるもの
     this.squids = [];                  // スミを吐きに来たイカ
+    this.blasts = [];                  // まだ残っている爆風
     this.time = 0;
     this.miniReady = I.miniDelay;
     const t = this.track, def = t.def, w = CONFIG.course.widthScale;
@@ -71,6 +72,7 @@ export class Items {
     for (const e of this.race.entries) if (e.kart.spilled) this._spill(e);
     for (const s of this.shots) if (!s.gone) this._move(dt, s);
     this._squids(dt);
+    this._blasts(dt);
     this._contacts();
     this.shots = this.shots.filter((s) => !s.gone);
   }
@@ -425,7 +427,17 @@ export class Items {
     this._remove(s);
     this.events.push({ type: 'explode', id: s.type, x: s.x, y: s.y + 0.5, z: s.z, radius });
     for (const e of this.race.entries) if (e !== spare && !e.kart.rescue && Math.abs(e.kart.y - s.y) < 4 && distance(e.kart, s.x, s.z) < radius) this._hit(e, 'blast', e === force);
+    this.blasts.push({ x: s.x, y: s.y, z: s.z, radius, spare, time: I.blastStay });
     for (const o of this.shots) if (!o.gone && o.type !== 'blue' && o.type !== 'coin' && Math.hypot(o.x - s.x, o.z - s.z) < radius) this._break(o);
+  }
+
+  /** 爆発のあと少しの間は、炎に入った車も巻き込む */
+  _blasts(dt) {
+    for (const b of this.blasts) {
+      b.time -= dt;
+      for (const e of this.race.entries) if (e !== b.spare && !e.kart.rescue && Math.abs(e.kart.y - b.y) < 4 && distance(e.kart, b.x, b.z) < b.radius * 0.92) this._hit(e, 'blast');
+    }
+    if (this.blasts.length) this.blasts = this.blasts.filter((b) => b.time > 0);
   }
 
   // ---------- CPU ----------
