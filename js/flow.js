@@ -1,0 +1,212 @@
+// 画面の流れ。タイトルからカップ選択、グランプリの進行、結果と表彰台まで。
+import { CONFIG } from './config.js';
+import { CUPS, courseDef, courseName, courseReady, cupOf } from './courses/index.js';
+import { formatTime } from './race.js';
+import { save } from './save.js';
+import { cupSvg, h, mapSvg, trophySvg, volumeButtons } from './ui.js';
+
+const MODES = {
+  gp: { name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
+  time: { name: 'タイムアタック', text: 'ひとりで走って、最速タイムにいどむ' },
+  vs: { name: 'VSレース', text: '好きなコースで、CPU7台と1レース' },
+};
+const CLASSES = {
+  50: { name: '50cc', text: 'ゆっくり。はじめての人に' },
+  100: { name: '100cc', text: 'ちょうどいい速さ' },
+  150: { name: '150cc', text: 'とても速い。CPUも手ごわい' },
+  mirror: { name: 'ミラー', text: '150ccの速さで、左右が逆のコース' },
+};
+const STATS = [['speed', '最高速'], ['accel', '加速'], ['weight', '重さ'], ['handling', '曲がりやすさ'], ['offroad', 'オフロード']];
+const MEDAL = ['', '金', '銀', '銅'];
+const carOf = (id) => CONFIG.cars.find((c) => c.id === id);
+const thumb = (id) => h('img', { src: `${CONFIG.modelDir}thumbs/${id}.webp`, alt: '', draggable: false, onerror: (e) => { e.target.style.visibility = 'hidden'; } });
+const recordId = (id) => (courseReady(id) ? id : 'soyokaze');        // 代わりのコースで走ったタイムは、走ったコースに残す
+
+export class Flow {
+  /** app = { ui, showroom, demo(), look(), race(setup), skipIntro(), restart() } */
+  constructor(app) {
+    this.app = app; this.ui = app.ui;
+    const l = save.last;
+    this.mode = Object.hasOwn(MODES, l.mode ?? '') ? l.mode : 'gp';
+    this.classId = Object.hasOwn(CLASSES, l.classId ?? '') && (l.classId !== 'mirror' || save.mirrorOpen) ? l.classId : '100';
+    this.car = carOf(l.car) ? l.car : CONFIG.race.defaultCar;
+    this.cup = cupOf(l.cup) ? l.cup : CUPS[0].id;
+    this.course = CUPS[0].courses[0][0];
+    this.gp = null; this.rivals = null;
+  }
+
+  get mirror() { return this.classId === 'mirror'; }
+
+  // ---------- レース前の画面 ----------
+  title() {
+    this.gp = null;
+    this.app.demo();
+    this.ui.open('title', {},
+      h('div.logo', { ariaLabel: 'ポリゴンカート' }, h('span', {}, 'ポリゴン'), h('b', {}, 'カート')),
+      h('button.press', { onclick: () => this.modeSelect() }, 'PRESS START'));
+  }
+
+  modeSelect() {
+    this.app.demo();
+    const list = Object.entries(MODES).map(([id, m]) => h('button.big', { onclick: () => { this.mode = id; this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
+    this.ui.open('list modes', { title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
+  }
+
+  soundSelect() {
+    this.ui.open('list sound', { title: 'おとの大きさ', back: () => this.modeSelect() }, volumeButtons(), h('button.go', { onclick: () => this.modeSelect() }, 'おわる'));
+  }
+
+  classSelect() {
+    this.app.demo();
+    const ids = ['50', '100', '150', 'mirror'];
+    const list = ids.map((id) => {
+      const locked = id === 'mirror' && !save.mirrorOpen;
+      return h(`button.big${locked ? '.locked' : ''}`, { onclick: () => { this.classId = id; this.carSelect(); }, disabled: locked },
+        h('b', {}, CLASSES[id].name), h('small', {}, locked ? '150ccの全カップで優勝すると、えらべます' : CLASSES[id].text),
+        this.mode === 'gp' && !locked && h('span.medals', { html: CUPS.map((c) => trophySvg(save.trophy(id, c.id))).join('') }));
+    });
+    this.ui.open('list classes', { title: `${MODES[this.mode].name} ― クラスをえらぶ`, back: () => this.modeSelect(), focus: list[ids.indexOf(this.classId)] }, list);
+  }
+
+  carSelect() {
+    this.app.look('car');
+    const name = h('h2', {}), bars = STATS.map(([, label]) => h('li', {}, h('span', {}, label), h('i', {}, ...Array.from({ length: 5 }, () => h('u')))));
+    const pick = (id) => {
+      this.car = id;
+      const cfg = carOf(id);
+      name.textContent = cfg.name;
+      STATS.forEach(([key], i) => bars[i].lastChild.childNodes.forEach((u, n) => { u.className = n < cfg.stats[key] ? 'on' : ''; }));
+      for (const t of tiles) t.classList.toggle('picked', t.dataset.id === id);
+      this.app.showroom.show(id);
+    };
+    const go = () => { save.remember({ mode: this.mode, classId: this.classId, car: this.car }); this.rivals = null; this.cupSelect(); };
+    let before = null;                                              // タッチでは、1回目で選び、もう1回で決まる
+    const tiles = CONFIG.cars.map((c) => {
+      const b = h('button.tile', { title: c.name, ariaLabel: c.name, onpointerdown: (e) => { before = e.pointerType === 'mouse' ? c.id : this.car; }, onfocus: () => pick(c.id), onclick: () => { const same = before === null || before === c.id; before = null; pick(c.id); if (same) go(); } }, thumb(c.id));
+      b.dataset.id = c.id;
+      return b;
+    });
+    this.ui.open('cars', { title: 'マシンをえらぶ', back: () => this.classSelect(), focus: tiles.find((t) => t.dataset.id === this.car) },
+      h('div.grid', {}, tiles), h('aside', {}, name, h('ul', {}, bars), h('button.go', { onclick: go, tabIndex: -1 }, 'けってい')));
+    pick(this.car);
+  }
+
+  cupSelect() {
+    this.app.demo();
+    this.gp = null;
+    const under = h('div.courses'), note = h('p.note', {}, '「じゅんび中」のコースは、できるまで「そよかぜ岬サーキット」を走ります');
+    const look = (c) => {
+      this.cup = c.id;
+      note.style.visibility = c.courses.every(([id]) => courseReady(id)) ? 'hidden' : '';
+      under.replaceChildren(...c.courses.map(([id, label]) => h(`div${courseReady(id) ? '' : '.soon'}`, {},
+        h('span', { html: courseReady(id) ? mapSvg(courseDef(id, this.mirror)) : cupSvg(c.id, '#b9c6d8') }), h('b', {}, label), !courseReady(id) && h('small', {}, 'じゅんび中'))));
+    };
+    const cups = CUPS.map((c) => {
+      const open = this.mode === 'gp' || c.courses.some(([id]) => courseReady(id));
+      return h('button.cup', { disabled: !open, onfocus: () => look(c), onclick: () => { look(c); save.remember({ cup: c.id }); if (this.mode === 'gp') this.startCup(); else this.courseSelect(); } },
+        h('span.icon', { html: cupSvg(c.id, c.color) }), h('b', {}, c.name), this.mode === 'gp' && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) }));
+    });
+    const at = CUPS.findIndex((c) => c.id === this.cup), first = cups[at].disabled ? cups.find((b) => !b.disabled) : cups[at];
+    this.ui.open('cups', { title: `${MODES[this.mode].name} ${CLASSES[this.classId].name} ― カップをえらぶ`, back: () => this.carSelect(), focus: first }, h('div.row', {}, cups), under,
+      this.mode === 'gp' && note);
+    look(CUPS[cups.indexOf(first)]);
+  }
+
+  courseSelect() {
+    this.app.demo();
+    const list = cupOf(this.cup).courses.map(([id, label]) => {
+      const ready = courseReady(id), best = this.mode === 'time' && ready ? save.best(this.classId, id) : null;
+      return h('button.course', { disabled: !ready, onclick: () => { this.course = id; this.play(); } },
+        h('span', { html: ready ? mapSvg(courseDef(id, this.mirror)) : cupSvg(this.cup, '#b9c6d8') }), h('b', {}, label),
+        h('small', {}, !ready ? 'じゅんび中' : this.mode === 'time' ? `ベスト ${best ? formatTime(best.total) : '--:--.---'}` : '3周'));
+    });
+    this.ui.open('courseList', { title: `${cupOf(this.cup).name} ― コースをえらぶ`, back: () => this.cupSelect(), focus: list.find((b) => !b.disabled) }, h('div.row', {}, list));
+  }
+
+  // ---------- レース ----------
+  startCup() {
+    this.gp = { round: 0, points: [], order: null };
+    this.play();
+  }
+
+  play() {
+    const solo = this.mode === 'time';
+    this.rivals ||= CONFIG.cars.map((c) => c.id).filter((id) => id !== this.car).sort(() => Math.random() - 0.5).slice(0, CONFIG.cpu.count);
+    const cup = cupOf(this.cup), course = this.gp ? cup.courses[this.gp.round][0] : this.course;
+    this.course = course;
+    const best = solo ? save.best(this.classId, recordId(course)) : null;
+    this.app.race({
+      def: courseDef(course, this.mirror), classId: this.mirror ? '150' : this.classId, cars: solo ? [this.car] : [this.car, ...this.rivals],
+      options: { solo, grid: this.gp?.order || undefined }, best: solo ? best?.total ?? 0 : null, canRestart: !this.gp, title: courseName(course),
+      intro: () => this.ui.open('intro', { wait: 0.3 }, h('button.skip', { onclick: () => this.app.skipIntro(), ariaLabel: 'スキップ' }),
+        h('div.banner', {}, h('small', {}, this.gp ? `${cup.name}  ${this.gp.round + 1} / ${cup.courses.length}` : MODES[this.mode].name), h('b', {}, courseName(course)), h('small', {}, `${CLASSES[this.classId].name}${courseReady(course) ? '' : ' ・ じゅんび中のため、そよかぜ岬サーキットを走ります'}`))),
+    });
+  }
+
+  /** やめて、選ぶ画面へ戻る */
+  leave() { if (this.mode === 'gp') this.cupSelect(); else this.courseSelect(); }
+
+  // ---------- レース後 ----------
+  _table(rows, last) {
+    return h('table', {}, rows.map((r) => {
+      const tr = h(`tr${r.isPlayer ? '.me' : ''}`, {});
+      tr.insertCell().append(h('b', {}, r.rank), '位');
+      tr.insertCell().append(thumb(r.car));
+      tr.insertCell().textContent = r.name;
+      for (const text of last(r)) tr.insertCell().textContent = text;
+      return tr;
+    }));
+  }
+
+  finished(race) {
+    if (this.mode === 'time') return this._timeResult(race);
+    const rows = race.results(), me = rows.find((r) => r.isPlayer);
+    const next = this.gp ? [h('button.go', { onclick: () => this._standings(rows) }, 'つぎへ')]
+      : [h('button.go', { onclick: () => this.app.restart() }, 'もう一度走る'), h('button', { onclick: () => this.courseSelect() }, 'コースをえらぶ'), h('button', { onclick: () => this.title() }, 'タイトルへ')];
+    this.ui.open('result', { wait: 0.6 }, h('div.card', {}, h('h2', {}, me.rank === 1 ? '1位でゴール!' : `${me.rank}位でゴール`), this._table(rows, (r) => (this.gp ? [formatTime(r.time), `+${r.points}`] : [formatTime(r.time)])), h('div.buttons', {}, next)));
+  }
+
+  /** 総合の順位表。前のレースまでの順番から、新しい順番へ並べ替わる */
+  _standings(rows) {
+    const G = this.gp, n = rows.length, cup = cupOf(this.cup);
+    const old = [...rows].sort((a, b) => (G.points[b.index] || 0) - (G.points[a.index] || 0) || (G.order ? G.order.indexOf(a.index) - G.order.indexOf(b.index) : a.rank - b.rank));
+    const total = (r) => (G.points[r.index] || 0) + r.points;
+    const now = [...rows].sort((a, b) => total(b) - total(a) || a.rank - b.rank);
+    const cells = new Map();
+    const list = h('div.board', { style: `--n:${n}` }, old.map((r, i) => {
+      const sum = h('strong', {}, G.points[r.index] || 0), place = h('b', {}, i + 1);
+      const el = h(`div${r.isPlayer ? '.me' : ''}`, { style: `--i:${i}` }, place, thumb(r.car), h('span', {}, r.name), h('em', {}, `+${r.points}`), sum);
+      cells.set(r, { el, sum, place });
+      return el;
+    }));
+    const done = ++G.round >= cup.courses.length, screen = `standings`;
+    this.ui.open(screen, { wait: 0.6 }, h('div.card', {}, h('h2', {}, `総合順位  ${G.round} / ${cup.courses.length}`), list, h('div.buttons', {}, h('button.go', { onclick: () => (done ? this._podium(now) : this.play()) }, done ? '表彰式へ' : 'つぎのコースへ'))));
+    setTimeout(() => now.forEach((r, i) => { const c = cells.get(r); c.el.style.setProperty('--i', i); c.sum.textContent = total0.get(r); c.place.textContent = i + 1; c.el.classList.add('done'); }), 900);
+    const total0 = new Map(now.map((r) => [r, total(r)]));
+    for (const r of rows) G.points[r.index] = total0.get(r);
+    G.order = now.map((r) => r.index);
+  }
+
+  async _podium(rows) {
+    const rank = rows.findIndex((r) => r.isPlayer) + 1, cup = cupOf(this.cup), had = save.mirrorOpen;
+    const better = save.addTrophy(this.classId, this.cup, rank), opened = !had && save.mirrorOpen;
+    this.gp = null; this.rivals = null;
+    this.app.look('podium');
+    await this.app.showroom.podium(rows.map((r) => r.car), rank);
+    this.ui.open('podium', { wait: 1.2 },
+      h('div.praise', {}, h('small', {}, `${cup.name} ${CLASSES[this.classId].name}`), h('b', {}, rank === 1 ? '総合優勝!' : `総合${rank}位`),
+        h('span', {}, rank <= 3 ? `${MEDAL[rank]}のトロフィーを手に入れた!${better ? '' : '(前の記録もそのまま)'}` : '3位以内でトロフィーがもらえます')),
+      opened && h('div.unlock', {}, 'ミラーがえらべるようになりました!'),
+      h('div.buttons', {}, h('button.go', { onclick: () => this.cupSelect() }, 'つぎへ')));
+  }
+
+  _timeResult(race) {
+    const laps = race.player.laps.lapTimes, total = race.player.finishTime, lap = Math.min(...laps), id = recordId(this.course);
+    const old = save.best(this.classId, id), fresh = save.addTime(this.classId, id, total, lap);
+    const diff = old ? total - old.total : 0;
+    this.ui.open('result', { wait: 0.6 }, h('div.card.time', {}, h('h2', {}, fresh.total ? '新記録!' : 'ゴール!'), h('strong', {}, formatTime(total)),
+      h('p', {}, old ? `これまでのベスト ${formatTime(old.total)}(${diff < 0 ? '−' : '+'}${Math.abs(diff).toFixed(3)}秒)` : 'はじめての記録です'),
+      h('ul', {}, laps.map((t, i) => h(`li${t === lap ? '.best' : ''}`, {}, `LAP ${i + 1}   ${formatTime(t)}${t === lap && fresh.lap ? '  最速ラップ更新!' : ''}`))),
+      h('div.buttons', {}, h('button.go', { onclick: () => this.app.restart() }, 'もう一度走る'), h('button', { onclick: () => this.courseSelect() }, 'コースをえらぶ'), h('button', { onclick: () => this.title() }, 'タイトルへ'))));
+  }
+}

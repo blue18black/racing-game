@@ -1,0 +1,99 @@
+/* タイトルから結果までのメニュー画面 */
+.menu #hud, .menu #touch, .menu #hudButtons, .menu #ink, .menu #zap, .menu #flash, .menu #rotate { display:none !important; }
+.solo #rankBox, .solo #warn { display:none; }
+#bestBox { right:var(--safe-r); top:calc(74px + clamp(104px,25vmin,180px) + 6px); font-size:clamp(14px,3vmin,24px); -webkit-text-stroke-width:5px; }
+
+#menu { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; gap:clamp(8px,2.4vmin,24px); padding:max(12px,env(safe-area-inset-top)) var(--safe-r) var(--safe-b) var(--safe-l); color:var(--ink);
+  background:linear-gradient(115deg,rgba(24,88,214,.82),rgba(30,150,240,.5) 55%,rgba(120,220,255,.25)); touch-action:manipulation; }
+#menu header { display:flex; align-items:center; gap:clamp(10px,2.5vmin,24px); flex:none; }
+#menu h1 { font-size:clamp(18px,5vmin,38px); color:#fff; -webkit-text-stroke:.24em var(--ink); paint-order:stroke fill; letter-spacing:.02em; }
+#menu main { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:clamp(8px,2.4vmin,22px); }
+#menu button { font:inherit; color:var(--ink); background:#fff; border:clamp(3px,.6vmin,5px) solid var(--ink); border-radius:clamp(16px,3.4vmin,30px); cursor:pointer; touch-action:manipulation; box-shadow:0 clamp(3px,.8vmin,7px) 0 var(--ink); transition:transform .12s,background .12s; }
+#menu button:focus, #pause button:focus { outline:none; background:var(--yellow); color:var(--ink); }
+#menu button:focus:not(.back):not(.tile):not(.skip):not(.press) { transform:scale(1.035); animation:glow .8s infinite alternate; }
+@keyframes glow { to { filter:brightness(1.1); } }
+#menu button:active:not(.press):not(.skip) { transform:translateY(3px); }
+#menu button:disabled { opacity:.6; background:#d6dfeb; cursor:default; }
+#menu .back { padding:.45em 1em .45em .8em; font-size:clamp(13px,2.8vmin,20px); border-radius:99px; } #menu .back::before { content:"◀ "; color:var(--blue); }
+
+/* タイトル */
+#menu.title { background:linear-gradient(rgba(20,70,190,.35),transparent 45%,rgba(16,40,100,.45)); }
+.title main { justify-content:space-between !important; padding:7vh 0 9vh; }
+.logo { font-size:clamp(46px,min(17vmin,10.5vw),150px); line-height:.98; text-align:center; font-style:italic; letter-spacing:-.02em; transform:rotate(-4deg); animation:logo .7s cubic-bezier(.2,1.6,.4,1) backwards; filter:drop-shadow(0 .07em 0 var(--ink)); }
+.logo span, .logo b { display:block; -webkit-text-stroke:.2em var(--ink); paint-order:stroke fill; } .logo span { color:#fff; } .logo b { color:var(--yellow); font-size:1.3em; margin-top:-.03em; }
+@keyframes logo { from { transform:rotate(-14deg) scale(.2); opacity:0; } }
+#menu .press { position:relative; background:none; border:0; box-shadow:none; color:#fff; font-size:clamp(22px,6vmin,46px); letter-spacing:.08em; -webkit-text-stroke:.22em var(--ink); paint-order:stroke fill; animation:press 1s infinite alternate !important; }
+#menu .press:focus { background:none; color:#fff; } #menu .press::after { content:""; position:fixed; inset:0; }
+@keyframes press { 40% { opacity:1; } to { opacity:.35; } }
+
+/* おとの大きさ */
+#menu .sound { padding:.35em 1.4em; font-size:clamp(13px,2.9vmin,21px); border-radius:99px; }
+#menu .volume { width:min(620px,92vw); padding:clamp(8px,2.4vmin,20px) clamp(16px,4vmin,34px); font-size:clamp(16px,4vmin,28px); }
+
+/* モードとクラス */
+.list main { flex-direction:column; }
+.big { width:min(620px,92vw); padding:clamp(8px,2.4vmin,20px) clamp(16px,4vmin,34px); display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:1.2em; text-align:left; }
+.big b { font-size:clamp(19px,5.2vmin,38px); min-width:5.6em; } .big small { font-size:clamp(11px,2.5vmin,17px); line-height:1.4; }
+.classes .big { grid-template-columns:auto 1fr auto; } .classes .big b { min-width:3.6em; }
+.medals { display:flex; } .medals svg { width:clamp(20px,5vmin,36px); }
+.locked b::before { content:"🔒"; font-size:.7em; margin-right:.3em; }
+
+/* マシン */
+#menu.cars { background:linear-gradient(100deg,rgba(24,88,214,.55),transparent 62%); }
+.cars main { flex-direction:row !important; justify-content:space-between !important; align-items:stretch !important; }
+.grid { width:min(53vw,860px); display:grid; grid-template-columns:repeat(5,1fr); grid-template-rows:repeat(4,1fr); gap:clamp(5px,1.3vmin,12px); }
+#menu .tile { min-width:0; min-height:0; padding:0; display:grid; place-items:center; overflow:hidden; box-shadow:none; background:rgba(255,255,255,.86); }
+.tile img { width:100%; height:100%; object-fit:contain; pointer-events:none; } #menu .tile.picked { background:var(--yellow); transform:scale(1.07); z-index:1; box-shadow:0 0 0 clamp(2px,.5vmin,4px) #fff; }
+aside { width:min(36vw,430px); align-self:flex-end; background:rgba(255,255,255,.93); border:clamp(3px,.6vmin,5px) solid var(--ink); border-radius:clamp(18px,4vmin,32px); padding:clamp(8px,2vmin,18px) clamp(12px,3vmin,24px); display:flex; flex-direction:column; gap:clamp(5px,1.3vmin,12px); }
+aside h2 { font-size:clamp(17px,4.4vmin,32px); text-align:center; }
+aside ul { list-style:none; padding:0; display:grid; gap:clamp(3px,.9vmin,8px); }
+aside li { display:grid; grid-template-columns:7em 1fr; align-items:center; font-size:clamp(10px,2.3vmin,16px); } aside i { display:flex; gap:3px; }
+aside u { flex:1; height:clamp(8px,1.9vmin,14px); background:#d5dfec; transform:skewX(-14deg); border-radius:3px; } aside u.on { background:linear-gradient(#ffb13d,#ff7a1f); }
+#menu .go { background:var(--yellow); padding:.5em 1.6em; font-size:clamp(15px,3.6vmin,25px); }
+
+/* カップとコース */
+.cups .row, .courseList .row { width:100%; max-width:1250px; display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(8px,2vmin,22px); }
+.cup, .course { min-width:0; padding:clamp(8px,2vmin,20px) 6px; display:flex; flex-direction:column; align-items:center; gap:clamp(3px,1vmin,10px); }
+.cup .icon svg { width:clamp(46px,16vmin,130px); display:block; } .cup b { font-size:clamp(12px,2.9vmin,23px); } .cup .won svg { width:clamp(26px,7vmin,54px); display:block; }
+.courses { width:100%; max-width:1250px; display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(5px,1.2vmin,12px); background:rgba(255,255,255,.9); border:clamp(3px,.6vmin,5px) solid var(--ink); border-radius:clamp(16px,3.4vmin,30px); padding:clamp(5px,1.4vmin,14px); }
+.courses div { display:grid; grid-template-columns:clamp(34px,10vmin,84px) 1fr; column-gap:8px; align-items:center; align-content:center; font-size:clamp(10px,2.1vmin,16px); } .courses span { grid-row:span 2; } .courses svg { width:100%; display:block; } .courses small { color:#7a8aa3; } .courses div:not(.soon) b { grid-row:span 2; }
+.course span svg { width:clamp(70px,24vmin,190px); display:block; } .course b { font-size:clamp(12px,2.7vmin,21px); } .course small { font-size:clamp(11px,2.3vmin,17px); font-variant-numeric:tabular-nums; }
+.note { color:#fff; font-size:clamp(10px,2vmin,14px); }
+
+/* コース紹介 */
+#menu.intro { background:none; } #menu .skip { position:fixed; inset:0; background:none; border:0; box-shadow:none; border-radius:0; }
+.intro main { justify-content:flex-end !important; align-items:flex-start !important; }
+.banner { position:relative; pointer-events:none; margin-left:calc(var(--safe-l) * -1); padding:clamp(8px,2.2vmin,20px) clamp(40px,9vmin,90px) clamp(8px,2.2vmin,20px) calc(var(--safe-l) + 14px); background:var(--ink); color:#fff; clip-path:polygon(0 0,100% 0,calc(100% - 34px) 100%,0 100%); animation:slide .5s .15s cubic-bezier(.2,.9,.3,1) backwards; }
+.banner b { display:block; font-size:clamp(24px,7.4vmin,58px); line-height:1.15; font-style:italic; color:var(--yellow); } .banner small { font-size:clamp(12px,2.8vmin,21px); }
+.intro main::after { content:"おす・タップでスキップ"; color:#fff; font-size:clamp(11px,2.2vmin,16px); -webkit-text-stroke:.25em var(--ink); paint-order:stroke fill; pointer-events:none; position:relative; }
+@keyframes slide { from { transform:translateX(-100%); } }
+
+/* 結果と総合順位 */
+#menu.result, #menu.standings { background:rgba(20,40,90,.4); overflow:auto; }
+#menu .card { width:min(620px,94vw); max-height:100%; padding:clamp(8px,2.4vmin,22px) clamp(14px,3.4vmin,30px); animation:rise .35s cubic-bezier(.2,1.3,.4,1) backwards; }
+@keyframes rise { from { transform:translateY(40px); opacity:0; } }
+#menu .card h2 { font-size:clamp(17px,5vmin,36px); margin-bottom:clamp(3px,1.2vmin,12px); }
+.card table { width:100%; border-collapse:separate; border-spacing:0 clamp(1px,.5vmin,4px); font-size:clamp(11px,2.5vmin,18px); font-variant-numeric:tabular-nums; }
+.card td { background:#eaf3ff; padding:0 clamp(4px,1.2vmin,10px); height:clamp(23px,5.6vmin,42px); text-align:left; white-space:nowrap; } .card td:first-child { border-radius:99px 0 0 99px; padding-left:14px; } .card td:last-child { border-radius:0 99px 99px 0; text-align:right; padding-right:16px; }
+.card td img, .board img { height:clamp(22px,5.4vmin,40px); aspect-ratio:4/3; object-fit:contain; display:block; } .card .me td { background:var(--yellow); }
+.buttons { display:flex; flex-wrap:wrap; justify-content:center; gap:clamp(6px,1.6vmin,14px); margin-top:clamp(6px,1.8vmin,16px); }
+#menu .card .buttons button { width:auto; margin:0; padding:.5em 1.3em; font-size:clamp(13px,3vmin,21px); }
+.board { --h:clamp(25px,6.2vmin,46px); position:relative; height:calc(var(--h) * var(--n)); font-size:clamp(12px,2.6vmin,19px); font-variant-numeric:tabular-nums; }
+.board div { position:absolute; left:0; right:0; height:calc(var(--h) - 4px); transform:translateY(calc(var(--h) * var(--i))); transition:transform .7s cubic-bezier(.5,0,.2,1); display:grid; grid-template-columns:2em auto 1fr 3em 3em; align-items:center; gap:8px; padding:0 18px 0 14px; border-radius:99px; background:#eaf3ff; text-align:left; } .board .me { background:var(--yellow); z-index:1; }
+.board em { color:var(--red); transition:opacity .4s; } .board .done em { opacity:0; } .board strong { text-align:right; font-size:1.2em; }
+.time strong { font-size:clamp(30px,10vmin,70px); font-variant-numeric:tabular-nums; line-height:1.15; }
+
+/* 表彰台 */
+#menu.podium { background:linear-gradient(rgba(20,50,130,.35),transparent 40%); }
+.podium main { justify-content:space-between !important; }
+.praise { text-align:center; color:#fff; -webkit-text-stroke:.24em var(--ink); paint-order:stroke fill; animation:logo .6s 1.9s cubic-bezier(.2,1.6,.4,1) backwards; } .praise small, .praise span { display:block; font-size:clamp(12px,3vmin,22px); } .praise b { font-size:clamp(34px,11vmin,88px); color:var(--yellow); line-height:1.1; font-style:italic; }
+.podium .buttons { animation:rise .4s 2.6s backwards; } .unlock { padding:.4em 1.2em; border-radius:99px; border:4px solid var(--ink); background:var(--yellow); font-size:clamp(14px,3.6vmin,26px); animation:rise .4s 2.6s backwards; }
+
+/* 縦画面 */
+@media (max-aspect-ratio:1/1) {
+  .cars main { flex-direction:column-reverse !important; justify-content:flex-start !important; gap:8px; } .grid { width:100%; height:34%; } .cars aside { width:100%; align-self:stretch; }
+  .cups .row, .courseList .row, .courses { grid-template-columns:repeat(2,1fr); }
+  .big, .classes .big { grid-template-columns:1fr auto; row-gap:4px; } .big small { grid-column:1/-1; grid-row:2; }
+}
+.podium .unlock { margin-top:auto; } .podium .unlock + .buttons { margin-top:0; }
+#pause .card button:not(:focus) { background:#fff; }
