@@ -286,7 +286,7 @@ export const CONFIG = {
     { id: 'big-truck', name: 'トラック', color: 0x9fb4c8, file: 'big-truck.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.05, stats: { speed: 5, accel: 1, weight: 5, handling: 1, offroad: 3 } },
     { id: 'robot', name: 'ロボ', color: 0x35c79c, file: 'robot.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.05, stats: { speed: 3, accel: 2, weight: 5, handling: 3, offroad: 4 } },
     { id: 'cruiser-bike', name: 'クルーザー', color: 0x5a35c8, file: 'cruiser-bike.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.34, stats: { speed: 4, accel: 2, weight: 4, handling: 3, offroad: 2 } },
-    { id: 'delivery-bicycle', name: '配達員', color: 0x20242e, file: 'delivery-bicycle-1-fast-white.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.32, stats: { speed: 2, accel: 5, weight: 1, handling: 4, offroad: 2 } },
+    { id: 'delivery-bicycle', name: '配達員', color: 0x20242e, file: 'delivery-bicycle-3-fast-white.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.32, stats: { speed: 2, accel: 5, weight: 1, handling: 4, offroad: 2 } },
     { id: 'tricycle', name: '三輪車', color: 0xe8452e, file: 'tricycle.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.05, stats: { speed: 1, accel: 5, weight: 2, handling: 5, offroad: 3 } },
     { id: 'baby-car', name: 'ベビーカー', color: 0xffd21f, file: 'baby-car.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.05, stats: { speed: 1, accel: 5, weight: 1, handling: 5, offroad: 4 } },
     { id: 'ball-rider', name: '玉のり', color: 0xff7a59, file: 'ball-rider.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.2, stats: { speed: 2, accel: 3, weight: 2, handling: 5, offroad: 4 } },
@@ -305,6 +305,7 @@ export const CONFIG = {
     { id: 'steam-loco', name: '機関車', color: 0x2b3038, file: 'steam-loco.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.04, stats: { speed: 5, accel: 1, weight: 5, handling: 1, offroad: 2 } },
     { id: 'jet-plane', name: 'ジェット機', color: 0xd5dde8, file: 'jet-plane.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.24, stats: { speed: 5, accel: 2, weight: 3, handling: 3, offroad: 1 } },
     { id: 'ufo', name: 'UFO', color: 0x9fe3d0, file: 'ufo.glb', yawDeg: 0, scale: 1, y: 0, lean: 0.2, stats: { speed: 3, accel: 4, weight: 2, handling: 5, offroad: 4 } },
+    { id: 'ramen-car', name: 'ラーメンカー', color: 0xd8452e, file: 'ramen-car.glb', yawDeg: 0, scale: 1, y: 0, lean: -0.06, stats: { speed: 3, accel: 3, weight: 4, handling: 3, offroad: 3 } },
   ],
   // 性能1〜5がどれだけ走りに効くか(3が基準、1段あたりの増減)
   statEffect: { speed: 0.018, accel: 0.12, handling: 0.045, offroad: 0.07 },
