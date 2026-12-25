@@ -4,7 +4,7 @@ import { CUPS, courseDef, courseName, courseReady, cupOf } from './courses/index
 import { formatTime } from './race.js';
 import { Online } from './online.js';
 import { save } from './save.js';
-import { cupSvg, h, mapSvg, photoOf, trophySvg, volumeButtons } from './ui.js';
+import { cupArt, h, mapSvg, photoOf, trophySvg, volumeButtons } from './ui.js';
 
 const MODES = {
   gp: { color: '#ffc61a', name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
@@ -108,7 +108,7 @@ export class Flow {
   cupSelect(onCourse = false) {
     this.app.menu();
     this.gp = null;
-    const whole = this.mode === 'gp', shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
+    const online = this.mode === 'online', whole = this.mode === 'gp' || (online && this.online.set.gp), shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
     let cards = [], at = 0;
     const show = (i) => {
       const cup = cupOf(this.cup), [id, label] = cup.courses[at = i], best = this.mode === 'time' && save.best(this.classId, id);
@@ -137,8 +137,8 @@ export class Flow {
     const cups = CUPS.map((c) => h('button.cup', {
       disabled: !whole && !c.courses.some(([id]) => courseReady(id)),
       onfocus: () => look(c),
-      onclick: () => { look(c); if (whole) { save.remember({ cup: c.id }); this.startCup(); } else cards.find((b) => !b.disabled).focus(); },
-    }, h('span.icon', { html: cupSvg(c.id, c.color) }), h('b', {}, c.name), whole && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) })));
+      onclick: () => { look(c); if (whole) { save.remember({ cup: c.id }); if (online) this.online.pickCup(c.id); else this.startCup(); } else cards.find((b) => !b.disabled).focus(); },
+    }, h('span.icon', {}, cupArt(c.id)), h('b', {}, c.name), whole && !online && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) })));
     const row = h('div.row', {}, cups), mine = cups[CUPS.findIndex((c) => c.id === this.cup)], first = mine.disabled ? cups.find((b) => !b.disabled) : mine;
     this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : 'コースをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.carSelect()), focus: first, scenery: true }, row, now, shots);
     look(CUPS[cups.indexOf(first)]);
@@ -189,12 +189,10 @@ export class Flow {
     this.ui.open('result', { wait: 0.6 }, h('div.card', {}, h('h2', {}, me.rank === 1 ? '1位でゴール!' : `${me.rank}位でゴール`), this._table(rows, (r) => (this.gp ? [formatTime(r.time), `+${r.points}`] : [formatTime(r.time)])), h('div.buttons', {}, next)));
   }
 
-  /** 総合の順位表。前のレースまでの順番から、新しい順番へ並べ替わる */
-  _standings(rows) {
-    const G = this.gp, n = rows.length, cup = cupOf(this.cup);
-    const old = [...rows].sort((a, b) => (G.points[b.index] || 0) - (G.points[a.index] || 0) || (G.order ? G.order.indexOf(a.index) - G.order.indexOf(b.index) : a.rank - b.rank));
-    const total = (r) => (G.points[r.index] || 0) + r.points;
-    const now = [...rows].sort((a, b) => total(b) - total(a) || a.rank - b.rank);
+  /** 総合の順位表。前のレースまで(G.points, G.order)の順番から、新しい順番へ並べ替わる。foot(新しい順番) はその下に出すもの */
+  _board(rows, G, heading, foot) {
+    const n = rows.length, old = [...rows].sort((a, b) => (G.points[b.index] || 0) - (G.points[a.index] || 0) || (G.order ? G.order.indexOf(a.index) - G.order.indexOf(b.index) : a.rank - b.rank));
+    const total = new Map(rows.map((r) => [r, (G.points[r.index] || 0) + r.points])), now = [...rows].sort((a, b) => total.get(b) - total.get(a) || a.rank - b.rank);
     const cells = new Map();
     const list = h('div.board', { style: `--n:${n}` }, old.map((r, i) => {
       const sum = h('strong', {}, G.points[r.index] || 0), place = h('b', {}, i + 1);
@@ -202,12 +200,15 @@ export class Flow {
       cells.set(r, { el, sum, place });
       return el;
     }));
-    const done = ++G.round >= cup.courses.length, screen = `standings`;
-    this.ui.open(screen, { wait: 0.6 }, h('div.card', {}, h('h2', {}, `総合順位  ${G.round} / ${cup.courses.length}`), list, h('div.buttons', {}, h('button.go', { onclick: () => (done ? this._podium(now) : this.play()) }, done ? '表彰式へ' : 'つぎのコースへ'))));
-    setTimeout(() => now.forEach((r, i) => { const c = cells.get(r); c.el.style.setProperty('--i', i); c.sum.textContent = total0.get(r); c.place.textContent = i + 1; c.el.classList.add('done'); }), 900);
-    const total0 = new Map(now.map((r) => [r, total(r)]));
-    for (const r of rows) G.points[r.index] = total0.get(r);
+    this.ui.open('standings', { wait: 0.6 }, h('div.card', {}, h('h2', {}, heading), list, foot(now)));
+    setTimeout(() => now.forEach((r, i) => { const c = cells.get(r); c.el.style.setProperty('--i', i); c.sum.textContent = total.get(r); c.place.textContent = i + 1; c.el.classList.add('done'); }), 900);
+    for (const r of rows) G.points[r.index] = total.get(r);
     G.order = now.map((r) => r.index);
+  }
+
+  _standings(rows) {
+    const G = this.gp, all = cupOf(this.cup).courses.length, done = ++G.round >= all;
+    this._board(rows, G, `総合順位  ${G.round} / ${all}`, (now) => h('div.buttons', {}, h('button.go', { onclick: () => (done ? this._podium(now) : this.play()) }, done ? '表彰式へ' : 'つぎのコースへ')));
   }
 
   async _podium(rows) {

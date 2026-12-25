@@ -1,23 +1,25 @@
 // オンライン対戦の画面と進行。部屋を作る、入る、待合室、レース、結果。通信は net.js、レース中の同期は netRace.js。
 import { CONFIG } from './config.js';
-import { courseDef, courseName, courseReady } from './courses/index.js';
+import { CUPS, courseDef, courseName, courseReady, cupOf } from './courses/index.js';
 import { Link } from './net.js';
+import { few, gpState, planOk, resultRows } from './netCheck.js';
 import { NetRace } from './netRace.js';
 import { formatTime } from './race.js';
 import { save } from './save.js';
-import { h, mapSvg, photoOf } from './ui.js';
+import { cupArt, h, mapSvg, photoOf } from './ui.js';
 
-const N = CONFIG.net, VERSION = 1;
+const N = CONFIG.net, VERSION = 2;
 const CLASS = { 50: '50cc', 100: '100cc', 150: '150cc', mirror: 'ミラー' };
 const ERRORS = {
   offline: 'つながりませんでした。インターネットの接続を確かめて、もう一度お試しください',
   nobody: 'その番号の部屋は見つかりませんでした。番号を確かめてください',
   blocked: '部屋は見つかりましたが、直接つなげませんでした。別の Wi-Fi やスマホ回線でお試しください',
   full: 'この部屋はいっぱいです',
-  version: 'ゲームの版が違います。2人ともページを再読み込みしてください',
+  version: 'ゲームの版が違います。全員、ページを再読み込みしてください',
   closed: '部屋を作った人との接続が切れました',
 };
 const $ = (id) => document.getElementById(id);
+const classOk = (id) => Object.hasOwn(CLASS, id);
 const carOf = (id) => CONFIG.cars.find((c) => c.id === id);
 const cleanName = (v) => Array.from(String(v ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').trim()).slice(0, 8).join('') || 'プレイヤー';
 const thumb = (id) => h('img', { src: `${CONFIG.modelDir}thumbs/${id}.webp`, alt: '', draggable: false });
@@ -28,10 +30,30 @@ export class Online {
   get isHost() { return !!this.link?.isHost; }
 
   // ---------- 部屋を作る、入る ----------
+  _nameField() { const el = h('input.field', { type: 'text', maxLength: 8, value: save.last.name || '', placeholder: 'プレイヤー', ariaLabel: 'なまえ', autocomplete: 'off', spellcheck: false, autocapitalize: 'off', oninput: () => save.remember({ name: el.value }) }); return el; }
+
+  /** さそうリンクから来たとき。名前を入れて押すだけで、部屋に入れる */
+  invited(code) {
+    this.app.menu('title');
+    const name = this._nameField(), text = h('p.note', { role: 'status' });
+    const go = h('button.go', { onclick: async () => {
+      if (this.trying) return;
+      const turn = (this.turn = (this.turn || 0) + 1);
+      this.trying = go.disabled = true; text.textContent = 'つないでいます…'; text.classList.remove('bad');
+      try { await this._join(code, turn); } catch (e) {
+        if (turn !== this.turn) return;
+        text.textContent = ERRORS[e.message] || ERRORS.offline; text.classList.add('bad'); go.disabled = false;
+      } finally { if (turn === this.turn) this.trying = false; }
+    } }, '部屋に入る');
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); name.blur(); } });
+    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.turn = (this.turn || 0) + 1; this.trying = false; this.menu(code); }, focus: go },
+      h('div.guest', {}, h('h2.rich.gold', { 'data-t': '一緒に遊ぼう!' }, '一緒に遊ぼう!'), h('p', {}, '友だちが部屋で待っています。', h('span', {}, '部屋', h('b', {}, code))), h('label.line', {}, h('b', {}, 'なまえ'), name), go), text);
+  }
+
   menu(code = '', note = '') {
     this.app.menu('title');
-    const name = h('input.field', { type: 'text', maxLength: 8, value: save.last.name || '', placeholder: 'プレイヤー', ariaLabel: 'なまえ', autocomplete: 'off', oninput: () => save.remember({ name: name.value }) });
-    const digits = h('input.field.code', { type: 'text', inputMode: 'numeric', maxLength: 6, value: code, placeholder: '6けたの番号', ariaLabel: '部屋の番号', autocomplete: 'off' });
+    const name = this._nameField();
+    const digits = h('input.field.code', { type: 'text', inputMode: 'numeric', maxLength: 6, value: code, placeholder: '6けたの番号', ariaLabel: '部屋の番号', autocomplete: 'off', spellcheck: false });
     const text = h('p.note', { role: 'status' }, note);
     const go = async (work, label) => {
       if (this.trying) return;
@@ -73,7 +95,7 @@ export class Online {
     if (turn !== this.turn) { link.close(); return; }
     this.link = link; this.code = link.code; this.my = 0; this.number = 0; this.racing = false;
     this.players = [{ id: 0, ...this._me(), points: 0 }];
-    this.set = { course: courseReady(this.flow.course) ? this.flow.course : CONFIG.race.defaultCourse, classId: this.flow.classId, cpu: true };
+    this.set = { course: courseReady(this.flow.course) ? this.flow.course : CONFIG.race.defaultCourse, classId: this.flow.classId, cpu: true, gp: false, cup: cupOf(this.flow.cup) ? this.flow.cup : CUPS[0].id };
     this.room();
   }
 
@@ -97,7 +119,7 @@ export class Online {
     if (!this.link) return;
     if (this.players.length) this.leave(ERRORS[why]); else { this.refuse?.(new Error(why)); this.link = null; }
   }
-  _endRace() { this.net?.stop(); this.net = null; this._clearTags(); }
+  _endRace() { clearTimeout(this.auto); this.net?.stop(); this.net = null; this.gp = null; this._clearTags(); }
 
   // ---------- 待合室 ----------
   room() {
@@ -105,7 +127,7 @@ export class Online {
     this._endRace();
     this.app.menu();
     this.flow.mode = 'online';
-    const host = this.isHost, S = this.set, me = this.players.find((p) => p.id === this.my), name = courseName(S.course);
+    const host = this.isHost, S = this.set, me = this.players.find((p) => p.id === this.my), cup = S.gp ? cupOf(S.cup) : null, first = cup ? cup.courses[0][0] : S.course;
     if (me && carOf(me.car)) this.flow.car = me.car;
     const list = h('div.members', {}, this.players.map((p) => h(`div${p.id === this.my ? '.me' : ''}`, {}, thumb(p.car), h('b', {}, p.name), p.id === 0 && h('em', {}, 'ホスト'), h('strong', {}, `${p.points}`))),
       Array.from({ length: Math.max(0, N.max - this.players.length) }, () => h('div.empty', {}, S.cpu ? 'CPU' : 'あき')));
@@ -116,11 +138,13 @@ export class Online {
     this.ui.open('room', { scenery: true, sub: 'オンライン', title: `部屋 ${this.code}`, back: () => this.leave(), focus: host && !start.disabled ? start : invite },
       h('div.party', {}, list, h('div.pair', {}, invite, h('button.mycar', { onclick: () => this.flow.carSelect() }, 'マシンをかえる'))),
       h('div.plan', {},
-        h('button.course', { disabled: !host, onclick: () => this.flow.cupSelect() }, h('span.map', { html: mapSvg(courseDef(S.course, S.classId === 'mirror')) }), h('span', {}, h('small', {}, host ? 'コース(押すとかえられます)' : 'コース'), h('b', {}, name))),
-        h('div.pair', {}, h('button.rule', { disabled: !host, onclick: next }, h('small', {}, 'クラス'), h('b', {}, CLASS[S.classId])),
-          h('button.rule', { disabled: !host, onclick: () => { S.cpu = !S.cpu; this._changed(); } }, h('small', {}, 'CPU'), h('b', {}, S.cpu ? 'いれる' : 'いれない'))),
+        h('button.course', { disabled: !host, onclick: () => { if (cup) this.flow.cup = cup.id; this.flow.cupSelect(); } }, cup ? h('span.map', {}, cupArt(cup.id)) : h('span.map', { html: mapSvg(courseDef(S.course, S.classId === 'mirror')) }),
+          h('span', {}, h('small', {}, `${cup ? 'カップ' : 'コース'}${host ? '(押すとかえられます)' : ''}`), h('b', {}, cup ? cup.name : courseName(S.course)))),
+        h('div.pair', {}, h('button.style.rule', { disabled: !host, onclick: () => { S.gp = !S.gp; this._changed(); } }, h('small', {}, 'あそびかた'), h('b', {}, S.gp ? 'グランプリ' : '1レース')),
+          h('button.kind.rule', { disabled: !host, onclick: next }, h('small', {}, 'クラス'), h('b', {}, CLASS[S.classId])),
+          h('button.cpus.rule', { disabled: !host, onclick: () => { S.cpu = !S.cpu; this._changed(); } }, h('small', {}, 'CPU'), h('b', {}, S.cpu ? 'いれる' : 'いれない'))),
         start));
-    this.ui.scenery.show(S.course, S.classId === 'mirror');
+    this.ui.scenery.show(first, S.classId === 'mirror');
   }
   /** 待合室を見ているときだけ描き直す。選んでいたボタンはそのまま */
   _redraw() {
@@ -141,11 +165,14 @@ export class Online {
   }
   pickCourse(id) { if (this.isHost) { this.set.course = id; this._tellRoom(); } this.room(); }
 
+  pickCup(id) { if (this.isHost) { this.set.cup = id; this._tellRoom(); } this.room(); }
+
   async _invite(button) {
-    const url = `${location.origin}${location.pathname}?room=${this.code}`, label = button.textContent;
+    const url = `${new URL('join/', location.origin + location.pathname)}?${this.code}`, label = button.textContent;
+    const text = `ポリゴンカートで一緒に遊ばない?\n${url}\n↑このURLをタップすると、同じ部屋に入って一緒に対戦できるよ!`;
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'ポリゴンカート', text: `ポリゴンカートで対戦しよう!部屋の番号は ${this.code}`, url });
-      else { await navigator.clipboard.writeText(url); button.textContent = 'リンクをコピーしました'; }
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text });
+      else { await navigator.clipboard.writeText(text); button.textContent = 'リンクをコピーしました'; }
     } catch (e) { if (e.name !== 'AbortError') button.textContent = `番号 ${this.code} を伝えてください`; }
     setTimeout(() => { button.textContent = label; }, 2500);
   }
@@ -156,12 +183,13 @@ export class Online {
     if (m.k === 'hi' && !p) {
       const no = m.v !== VERSION ? 'version' : this.players.length >= N.max ? 'full' : '';
       if (no) { this.link.send({ k: 'no', why: no }, id); setTimeout(() => this.link?.drop(id), 1500); return; }
+      this.link.admit(id);
       this.players.push({ id, name: cleanName(m.name), car: carOf(m.car) ? m.car : CONFIG.race.defaultCar, points: 0 });
       this._changed();
       return;
     }
     if (!p) return;
-    if (m.k === 'me') { p.name = cleanName(m.name); if (carOf(m.car)) p.car = m.car; this._changed(); }
+    if (m.k === 'me') { const name = cleanName(m.name), car = carOf(m.car) ? m.car : p.car; if (name !== p.name || car !== p.car) { p.name = name; p.car = car; this._changed(); } }
     else if (m.k === 'loaded' && m.n === this.number) { this.waiting?.delete(id); this._startWhenReady(); }
     else this.net?.message(id, m);
   }
@@ -183,10 +211,22 @@ export class Online {
     if (this.set.cpu) while (slots.length < N.max) { const car = spare.pop(); slots.push({ id: null, name: carOf(car).name, car }); }
     // 並びは、人どうしの差がつかないように、後ろのほうに固める
     const all = slots.map((_, i) => i), grid = [...mix(all.filter((i) => slots[i].id === null)), ...mix(all.filter((i) => slots[i].id !== null))];
+    this._launch(slots, grid, this.set.gp ? { cup: this.set.cup, round: 0, total: slots.map(() => 0), order: null } : null);
+  }
+
+  /** グランプリの次のコースへ。車と並びは同じまま。抜けた人の車は、CPUが引き継ぐ */
+  _next() {
+    const g = this.gp;
+    if (!this.isHost || !g?.after || !this.net) return;
+    const slots = this.net.slots.map((s) => ({ id: s.id, car: s.car, name: s.id === null ? carOf(s.car).name : s.name }));
+    this._launch(slots, g.after.order, { cup: g.cup, round: g.round + 1, ...g.after });
+  }
+
+  _launch(slots, grid, gp) {
     this.racing = true;
     this.number = (this.number % 250) + 1;
-    this.waiting = new Set(people.map((p) => p.id));
-    const plan = { k: 'race', n: this.number, course: this.set.course, classId: this.set.classId, slots, grid };
+    this.waiting = new Set(slots.filter((s) => s.id !== null).map((s) => s.id));
+    const plan = { k: 'race', n: this.number, course: gp ? cupOf(gp.cup).courses[gp.round][0] : this.set.course, classId: this.set.classId, slots, grid, gp };
     this._tellRoom();
     this.link.send(plan);
     clearTimeout(this.limit);
@@ -206,24 +246,26 @@ export class Online {
 
   // ---------- 参加した側 ----------
   _fromHost(m) {
-    if (m.k === 'no') { this.refuse?.(new Error(ERRORS[m.why] ? m.why : 'full')); return; }
+    if (m.k === 'no') { this.refuse?.(new Error(Object.hasOwn(ERRORS, m.why) ? m.why : 'full')); return; }
     if (m.k === 'room') {
-      if (!Array.isArray(m.players) || !m.set || !courseReady(m.set.course) || !CLASS[m.set.classId]) return;
-      this.my = m.you; this.set = m.set; this.racing = !!m.racing;
-      this.players = m.players.slice(0, N.max).map((p) => ({ id: p.id, name: cleanName(p.name), car: carOf(p.car) ? p.car : CONFIG.race.defaultCar, points: Number(p.points) || 0 }));
+      const players = few(m.players, N.max).filter((p) => p && Number.isInteger(p.id));
+      if (!players.some((p) => p.id === m.you) || !m.set || !courseReady(m.set.course) || !classOk(m.set.classId)) return;
+      this.my = m.you; this.set = { course: m.set.course, classId: String(m.set.classId), cpu: m.set.cpu === true, gp: m.set.gp === true, cup: cupOf(m.set.cup) ? m.set.cup : CUPS[0].id }; this.racing = !!m.racing;
+      this.players = players.map((p) => ({ id: p.id, name: cleanName(p.name), car: carOf(p.car) ? p.car : CONFIG.race.defaultCar, points: Math.min(99999, Math.max(0, Math.round(Number(p.points)) || 0)) }));
       this.welcome?.();
       this._redraw();
     } else if (m.k === 'race') {
-      const ok = Array.isArray(m.slots) && m.slots.length <= N.max && m.slots.every((s) => carOf(s.car)) && courseReady(m.course) && CLASS[m.classId] && Array.isArray(m.grid) && m.slots.some((s) => s.id === this.my);
-      if (ok) this._race({ ...m, slots: m.slots.map((s) => ({ id: s.id, car: s.car, name: s.id === null ? carOf(s.car).name : cleanName(s.name) })) });
-    } else if (m.k === 'start') { if (this.net?.number === m.n && Number.isFinite(m.at)) this.net.begin(m.at); }
-    else if (m.k === 'end') { if (this.net?.number === m.n && Array.isArray(m.rows)) this._result(m.rows); }
+      if (planOk(m, this.my, carOf) && courseReady(m.course) && classOk(m.classId)) this._race({ n: m.n, course: m.course, classId: String(m.classId), grid: m.grid, gp: gpState(m.gp, m.slots.length, cupOf), slots: m.slots.map((s) => ({ id: s.id, car: s.car, name: s.id === null ? carOf(s.car).name : cleanName(s.name) })) });
+    } else if (m.k === 'start') { if (this.net?.number === m.n && Math.abs(m.at - this.link.now()) < 60000) this.net.begin(m.at); }
+    else if (m.k === 'end') { if (this.net?.number === m.n && Array.isArray(m.rows)) this._result(resultRows(m.rows, this.net.slots.length)); }
     else this.net?.message(0, m);
   }
 
   // ---------- レース ----------
   _race(plan) {
     this._endRace();
+    this.gp = plan.gp;
+    const cup = plan.gp && cupOf(plan.gp.cup);
     const my = plan.slots.findIndex((s) => s.id === this.my), net = (this.net = new NetRace(this.link, plan.n, plan.slots, my)), mirror = plan.classId === 'mirror';
     net.onEnd = (rows) => this._result(rows);
     net.loaded = () => { if (this.isHost) { this.waiting?.delete(0); this._startWhenReady(); } else this.link?.send({ k: 'loaded', n: plan.n }); };
@@ -232,7 +274,7 @@ export class Online {
     this.app.race({
       def, classId: mirror ? '150' : plan.classId, cars: net.order.map((g) => plan.slots[g].car), best: null, canRestart: false, title: name, photo: photoOf(plan.course), net,
       options: { net, grid: plan.grid.map((g) => net.local(g)) },
-      intro: () => this.ui.open('intro', {}, h('div.banner', {}, h('span.map', { html: mapSvg(def) }), h('div', {}, h('small', {}, `オンライン  ${plan.slots.filter((s) => s.id !== null).length}人`), h('b', {}, name), h('small', {}, CLASS[plan.classId])))),
+      intro: () => this.ui.open('intro', {}, h('div.banner', {}, h('span.map', { html: mapSvg(def) }), h('div', {}, h('small', {}, cup ? `${cup.name}  ${plan.gp.round + 1} / ${cup.courses.length}` : `オンライン  ${plan.slots.filter((s) => s.id !== null).length}人`), h('b', {}, name), h('small', {}, CLASS[plan.classId])))),
     });
   }
 
@@ -247,12 +289,18 @@ export class Online {
   _result(rows) {
     const net = this.net;
     if (!net || this.rows) return;
-    this.rows = rows.filter((r) => net.slots[r.gid]).map((r, i) => ({ ...r, rank: i + 1, car: net.slots[r.gid].car, name: net.slots[r.gid].name, id: net.slots[r.gid].id, isPlayer: r.gid === net.my, points: CONFIG.race.points[i] || 0 }));
+    this.rows = rows.filter((r) => net.slots[r.gid]).map((r, i) => ({ ...r, index: r.gid, rank: i + 1, car: net.slots[r.gid].car, name: net.slots[r.gid].name, id: net.slots[r.gid].id, isPlayer: r.gid === net.my, points: CONFIG.race.points[i] || 0 }));
     if (this.isHost) {
       for (const r of this.rows) { const p = this.players.find((q) => q.id === r.id); if (p) p.points += r.points; }
-      this.racing = false;
-      this._tellRoom();
     }
+    const g = this.gp, last = !g || g.round + 1 >= cupOf(g.cup).courses.length;
+    if (g) {                                                       // ここまでの合計と、次のコースの並び
+      const total = [...g.total];
+      for (const r of this.rows) total[r.gid] += r.points;
+      g.after = { total, order: [...this.rows].sort((a, b) => total[b.gid] - total[a.gid] || a.rank - b.rank).map((r) => r.gid) };
+      if (this.isHost && !last) this.auto = setTimeout(() => this._next(), N.nextWait * 1000);          // ホストが離れていても、先へ進む
+    }
+    if (this.isHost) { this.racing = !last; this._tellRoom(); }
     this._show();
   }
 
@@ -260,7 +308,28 @@ export class Online {
     $('pause').hidden = true;
     const me = this.rows.find((r) => r.isPlayer);
     this.ui.open('result', { wait: 0.6 }, h('div.card', {}, h('h2', {}, me ? (me.time ? `${me.rank}位でゴール${me.rank === 1 ? '!' : ''}` : 'タイムアップ') : '結果'),
-      this.flow._table(this.rows, (r) => [r.time ? formatTime(r.time) : '--:--.---', `+${r.points}`]), h('div.buttons', {}, h('button.go', { onclick: () => this.room() }, '部屋にもどる'))));
+      this.flow._table(this.rows, (r) => [r.time ? formatTime(r.time) : '--:--.---', `+${r.points}`]), h('div.buttons', {}, h('button.go', { onclick: () => (this.gp ? this._standings() : this.room()) }, this.gp ? 'つぎへ' : '部屋にもどる'))));
+  }
+
+  /** グランプリの総合順位。次のコースへはホストが進める */
+  _standings() {
+    const g = this.gp, all = cupOf(g.cup).courses.length, last = g.round + 1 >= all;
+    this.flow._board(this.rows, { points: [...g.total], order: g.order }, `総合順位  ${g.round + 1} / ${all}`, (now) => h('div.buttons', {},
+      last ? h('button.go', { onclick: () => this._podium(now, g.cup) }, '表彰式へ')
+        : this.isHost ? h('button.go', { onclick: () => this._next() }, 'つぎのコースへ') : h('p', {}, 'ホストが、つぎのコースへ進めるのを待っています')));
+  }
+
+  async _podium(rows, cupId) {
+    const rank = rows.findIndex((r) => r.isPlayer) + 1, words = rank === 1 ? '総合優勝!' : `総合${rank}位`, link = this.link;
+    this._endRace();
+    this.ui.close();
+    this.app.look('podium');
+    await this.app.showroom.podium(rows.map((r) => r.car), rank);
+    if (this.net || !link || this.link !== link) return;           // 待っている間に、次のレースが始まったか、部屋を出た
+    this.ui.open('podium', { wait: 1.2 },
+      h('div.praise', {}, h('small', {}, `${cupOf(cupId).name} ${CLASS[this.set.classId]}`), h(`b.rich.${['gold', 'silver', 'bronze'][rank - 1] || 'blue'}`, { 'data-t': words }, words),
+        h('span', {}, rank === 1 ? 'おめでとう!' : `優勝は ${rows[0]?.name ?? ''}`)),
+      h('div.buttons', {}, h('button.go', { onclick: () => this.room() }, '部屋にもどる')));
   }
 
   // ---------- 車の上の名前 ----------

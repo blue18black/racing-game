@@ -4,6 +4,7 @@ import { CONFIG } from './config.js';
 import { CpuDriver } from './cpu.js';
 import { Items, weight } from './items.js';
 import { Kart } from './kart.js';
+import { command, few, itemEvent, kartEvent, stateOk } from './netCheck.js';
 
 const I = CONFIG.items, N = CONFIG.net, P = CONFIG.physics;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -40,7 +41,7 @@ function unpack(v, o) {
   const b = (n) => v.getUint8(o + n), f = b(0);
   Object.assign(s, { grounded: !!(f & 1), offroad: !!(f & 2), finished: !!(f & 4), item: !!(f & 8), brake: !!(f & 16), itemBack: !!(f & 32),
     drift: clamp(b(1) - 1, -1, 1), driftLevel: b(2), spinKind: SPIN[b(3)] || 'spin', rev: REV[b(4)] || '', rescue: b(5), coins: b(6), lap: b(7), checkpoint: b(8), presses: b(9) });
-  return FLOATS.every((n) => Number.isFinite(s[n])) && Number.isFinite(s.t) ? s : null;
+  return stateOk(s) ? s : null;
 }
 
 /** ホスト以外の端末のアイテム。判定はせず、届いたものを映す */
@@ -253,8 +254,10 @@ export class NetRace {
     if (v.getUint8(0) !== 2 || v.byteLength < 8) return;
     const t = v.getFloat32(2), n = v.getUint8(6);
     if (t <= (this.heard ?? -1) || n !== this.entries.length) return;
+    let o = 7 + n * (SIZE + 5);
+    if (!Number.isFinite(t) || v.byteLength <= o || v.byteLength !== o + 1 + v.getUint8(o) * 28) return;          // 長さが合わないものは読まない
     this.heard = t;
-    let o = 7;
+    o = 7;
     for (let j = 0; j < n; j++) {
       const s = unpack(v, o), e = this.entries[j]; o += SIZE;
       if (s && e.remote) this._take(e, s);
@@ -265,7 +268,7 @@ export class NetRace {
     const list = [];
     for (let j = v.getUint8(o++); j > 0; j--, o += 28) {
       const type = SHOTS[v.getUint8(o + 2)], f = v.getUint8(o + 3), p = f >> 3, owner = this.entries[v.getUint8(o + 4)];
-      if (!type || !owner) continue;
+      if (!type || !owner || ![6, 10, 14].every((d) => Math.abs(v.getFloat32(o + d)) < 5000)) continue;
       list.push({ id: v.getUint16(o), type, held: !!(f & 1), still: !!(f & 2), loose: !!(f & 4), owner, target: this.entries[v.getUint8(o + 5)],
         x: v.getFloat32(o + 6), y: v.getFloat32(o + 10), z: v.getFloat32(o + 14), vx: v.getInt16(o + 18) / 100, vy: v.getInt16(o + 20) / 100, vz: v.getInt16(o + 22) / 100,
         phase: !p ? undefined : type === 'blue' ? PHASES[p - 1] : v.getInt16(o + 24) / 1000, age: v.getUint16(o + 26) / 100 });
@@ -295,23 +298,24 @@ export class NetRace {
   message(from, m) {
     const race = this.race;
     if (!race || this.closed || m.n !== this.number) return;
-    if (m.k === 'cmd' && !this.host && Array.isArray(m.c)) {
-      const k = race.player.kart, [what, a, b] = m.c;
-      if (what === 'hit') k.hit(a, b ?? undefined, true); else k.give(what, a ?? undefined);
+    if (m.k === 'cmd' && !this.host && Number.isInteger(m.s)) {
+      const k = race.player.kart, c = command(m.c);
+      if (c?.[0] === 'hit') k.hit(c[1], c[2], true); else if (c) k.give(...c);
       this.done = m.s;
     }
     if (m.k === 'ev') {
-      for (const [gid, v] of Array.isArray(m.c) ? m.c.slice(0, 60) : []) {
-        const e = this.entries[gid];
-        if (!e?.remote || !v?.type || (this.host && this.slots[gid].id !== from)) continue;
+      for (const pair of few(m.c, 60)) {
+        const [gid, raw] = few(pair, 2), e = Number.isInteger(gid) ? this.entries[gid] : null, v = kartEvent(raw);
+        if (!e?.remote || !v || (this.host && this.slots[gid].id !== from)) continue;
         e.kart.events.push({ ...v, sent: true });
         if (this.host) this.outKarts.push([gid, v]);
       }
-      if (!this.host && Array.isArray(m.i)) for (const v of m.i) this._itemEvent(v);
+      if (!this.host) for (const v of few(m.i, 120)) this._itemEvent(itemEvent(v));
     }
   }
 
   _itemEvent(v) {
+    if (!v || (v.index !== undefined && !this.entries[v.index])) return;
     const items = this.race.items, e = v.index === undefined ? null : this.entries[v.index];
     if (v.type === 'box' && items.boxes[v.i]) items.boxes[v.i].wait = I.boxWait;
     if (v.type === 'coin' && items.coins[v.i]) items.coins[v.i].wait = I.coinWait;

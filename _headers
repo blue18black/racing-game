@@ -1,0 +1,7 @@
+# Cloudflare Pages が、すべてのファイルに付ける守りの設定(GitHub Pages では使われない)
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()

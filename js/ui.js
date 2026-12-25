@@ -137,17 +137,8 @@ export function trophySvg(rank) {
   return `<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="${line}" stroke-width="3" stroke-linejoin="round"><path d="M12 11H5c0 9 4 13 10 14M36 11h7c0 9-4 13-10 14" fill="none"/><path d="M11 6h26c0 14-4 22-13 23C15 28 11 20 11 6z" fill="${a}"/><path d="M21 28h6l2 8H19z" fill="${b}"/><path d="M14 36h20v6H14z" fill="${b}"/></g>${rank ? '<path d="M16 10c0 7 1 11 4 14" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/>' : ''}</svg>`;
 }
 
-/** カップの絵。多角形の立体 */
-export function cupSvg(id, color) {
-  const f = (d, o) => `<path d="${d}" fill="#fff" fill-opacity="${o}"/>`, base = (d) => `<path d="${d}" fill="${color}" stroke="#1b2a4a" stroke-width="3.5" stroke-linejoin="round"/>`;
-  const art = {
-    cube: base('M32 5 56 18v28L32 59 8 46V18z') + f('M32 5 56 18 32 31 8 18z', 0.45) + f('M8 18 32 31v28L8 46z', 0.15),
-    pyramid: base('M32 6 59 46 32 58 5 46z') + f('M32 6 32 58 5 46z', 0.4),
-    sphere: base('M23 6h18l15 13 3 19-13 16-14 5-14-5L5 38l3-19z') + f('M23 6h18l-9 14z', 0.55) + f('M23 6 32 20 17 34 8 19z', 0.35) + f('M41 6 32 20 47 34 56 19z', 0.2) + f('M17 34 32 20 47 34 32 48z', 0.4),
-    diamond: base('M18 9h28l14 16L32 59 4 25z') + f('M18 9 24 25H4z', 0.35) + f('M18 9h28l-6 16H24z', 0.55) + f('M24 25h16l-8 34z', 0.3),
-  }[id];
-  return `<svg viewBox="0 0 64 64" aria-hidden="true">${art}</svg>`;
-}
+/** カップの絵。金の枠にはめた宝石。tools/shoot_cups.mjs で作る */
+export const cupArt = (id) => h('img', { src: `img/cups/${id}.webp`, alt: '', draggable: false });
 
 /** コースの形の絵 */
 export function mapSvg(def) {

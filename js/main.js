@@ -318,7 +318,7 @@ async function boot() {
     uncover();
   } else {
     const room = params.get('room');                             // さそうリンクから来た
-    if (/^\d{6}$/.test(room || '')) { flow.mode = 'online'; flow.online.menu(room); }
+    if (/^\d{6}$/.test(room || '')) { flow.mode = 'online'; flow.online.invited(room); }
     else {
       audio.prepare();
       audio.music('title');                                      // 音を出せるようになったら、押すのを待つ画面でも流れる

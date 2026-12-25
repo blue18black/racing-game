@@ -1,6 +1,7 @@
 // 部屋の通信。部屋を作った人(ホスト)のブラウザへ、ほかの人が直接つなぐ(WebRTC)。
 // 最初の引き合わせだけ、PeerJS の無料の中継所を使う。届くことが大事な sure と、新しさが大事な fast の2本を使い分ける。
 const PREFIX = 'polygonkart-1-', SILENT = 14000;               // この時間だけ音沙汰がなければ、切れたとみなす
+const RATE = 150, BURST = 600, TOO_BIG = 8192, UNKNOWN = 15000;                          // 1人から受け取る数(1秒あたりと、ためられる分)、細切れの1つの大きさ、名乗らない相手を待つ時間
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }] };
 
 let loading = null;
@@ -71,12 +72,19 @@ export class Link {
   }
 
   _accept(c) {
+    const now = performance.now();
+    this.knocks = (this.knocks || []).filter((t) => now - t < 10000);
+    if (this.knocks.push(now) > 40) { c.close(); return; }          // 短い間に続けて押しかけてきたら、受け付けない
     let id = this.byPeer.get(c.peer), o = this.others.get(id);
     if (!o) {
       if (this.others.size >= 12) { c.close(); return; }          // いたずらで大量につながれないようにする
       id = ++this.count; o = { heard: performance.now() }; this.others.set(id, o); this.byPeer.set(c.peer, id);
+      const mine = id;
+      setTimeout(() => { if (!this.others.get(mine)?.known) this._gone(mine); }, UNKNOWN);          // つないだまま名乗らない相手に、席をふさがせない
     }
-    o[c.label === 'fast' ? 'fast' : 'sure'] = c;
+    const label = c.label === 'fast' ? 'fast' : 'sure';
+    if (o[label]) { c.close(); return; }                          // 1人につき、線は2本だけ
+    o[label] = c;
     this._listen(id, o, c);
   }
 
@@ -84,18 +92,33 @@ export class Link {
     for (const c of only ? [only] : [o.sure, o.fast]) {
       c.on('data', (d) => {
         o.heard = performance.now();
-        if (c.label === 'fast') { this._fast(id, d); return; }
-        if (d && typeof d === 'object') this.on.message(id, d);
+        if (!this._room(id, o)) return;
+        try {
+          if (c.label === 'fast') this._fast(id, d); else if (d && typeof d === 'object' && !Array.isArray(d)) this.on.message(id, d);
+        } catch (e) { console.warn('届いたデータを読めませんでした', e); }                        // 1つ壊れていても、ゲームは止めない
       });
       c.on('close', () => this._gone(id));
       c.on('error', () => {});
     }
   }
 
+  /** 送りすぎていないか。ふつうに遊ぶと1秒に40くらい。続けて大量に送ってくる相手とは、線を切る */
+  _room(id, o) {
+    const now = performance.now();
+    o.left = Math.min(BURST, (o.left ?? BURST) + ((now - (o.at ?? now)) / 1000) * RATE); o.at = now;
+    if (o.left >= 1) { o.left--; return true; }
+    if ((o.over = (o.over || 0) + 1) > 2000) this._gone(id);
+    return false;
+  }
+  /** 名乗った相手として認める */
+  admit(id) { const o = this.others.get(id); if (o) o.known = true; }
+
   _fast(id, d) {
+    if ((d?.byteLength ?? d?.length ?? 0) > TOO_BIG) return;
     if (typeof d !== 'string') { if (d instanceof ArrayBuffer) this.on.fast(id, d); else if (ArrayBuffer.isView(d)) this.on.fast(id, d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); return; }
     // 時計合わせ。c=送った時刻、h=ホストの時刻
     let m; try { m = JSON.parse(d); } catch { return; }
+    if (!Number.isFinite(m?.c)) return;
     if (this.isHost) { const o = this.others.get(id); if (o) { o.rtt = Math.min(500, Math.max(0, Number(m.r) || 0)); this._raw(o, JSON.stringify({ c: m.c, h: performance.now() })); } return; }
     const now = performance.now(), rtt = now - m.c;
     if (!(rtt >= 0) || !Number.isFinite(m.h)) return;
