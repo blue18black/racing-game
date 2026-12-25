@@ -202,7 +202,7 @@ export class ItemsView {
     this.marks.renderOrder = 3;
     this.boxes = make(roundBox(1.24, 0.13), 90, boxMaterial());
     this.boxes.renderOrder = 2;
-    this.coins = make(itemGeometry('coin'), 110);
+    this.coins = make(itemGeometry('coin'), 170);
     this.shots = Object.fromEntries(FLYING.map((id) => [id, make(itemGeometry(id), 40)]));
     this.squids = make(itemGeometry('squid'), 8);
     this.bolts = make(itemGeometry('thunder'), 8, new MeshBasicMaterial({ color: 0xfff27a }));
@@ -258,7 +258,8 @@ export class ItemsView {
         const u = Math.min(1, Math.max(0, 1 - (CONFIG.items.looseLife - s.age) / 0.9));
         size *= 1 + u * u * 0.45 + Math.sin(time * 38) * 0.1 * u; rz = Math.sin(time * 45) * 0.16 * u;
       }
-      this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size);
+      if (s.type === 'coin') this._put(this.coins, x, y + 0.7, z, 0, time * (s.still ? 3 : 11) + (s.id || 0), rz, size);
+      else this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size);
       const ground = s.held || s.loc.y === undefined ? y : s.loc.y;
       if (y - ground < 7) this._put(this.shadows, x, ground + 0.04, z, 0, 0, 0, 0.5 * size);
       if (!puff || s.held || s.still) continue;

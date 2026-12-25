@@ -8,7 +8,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 後ろに構えて盾にしたり、投げたりできるもの */
 const THROW = new Set(['banana', 'green', 'red', 'bomb']);
 /** 落ちているとき、触ると得をするもの */
-const GOOD = new Set(['mushroom', 'star']);
+const GOOD = new Set(['mushroom', 'star', 'coin']);
 
 /** 点から車体(見た目と同じ大きさの箱)までの距離。中に入っていれば0 */
 function distance(k, x, z) {
@@ -66,6 +66,7 @@ export class Items {
       else if (e.remote) { this._player(e, e.input); e.input.itemPressed = false; }
       else this._player(e, input);
     }
+    for (const e of this.race.entries) if (e.kart.spilled) this._spill(e);
     for (const s of this.shots) if (!s.gone) this._move(dt, s);
     this._squids(dt);
     this._contacts();
@@ -165,6 +166,16 @@ export class Items {
     });
   }
 
+  /** 攻撃を受けて失ったコインを、まわりの道にばらまく。だれでも拾える */
+  _spill(e) {
+    const k = e.kart, n = k.spilled, turn = Math.random() * 6.3;
+    k.spilled = 0;
+    for (let i = 0; i < n; i++) {
+      const s = this._spawn('coin', e), a = turn + (i / n) * Math.PI * 2, v = 3.5 + Math.random() * 2;
+      Object.assign(s, { loose: true, vx: k.vx * 0.5 + Math.sin(a) * v, vz: k.vz * 0.5 + Math.cos(a) * v, vy: 9 + Math.random() * 2, y: k.y + 0.8 });
+    }
+  }
+
   _spawn(type, e) {
     const k = e.kart, s = { type, owner: e, x: k.x, y: k.y, z: k.z, vx: 0, vy: 0, vz: 0, loc: { i: k.loc.i }, age: 0, bounce: 0, held: false, gone: false, still: false, open: 0, yaw: k.yaw };
     this.shots.push(s);
@@ -247,7 +258,7 @@ export class Items {
       s.vy -= P.gravity * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
       if (l.edge === 0) this._bounce(s, l);
-      if (s.vy < 0 && !l.void && s.y <= l.y && s.y > l.y - 2) { s.y = l.y; s.vx = s.vy = s.vz = 0; s.still = true; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z }); }
+      if (s.vy < 0 && !l.void && s.y <= l.y && s.y > l.y - 2) { s.y = l.y; s.vx = s.vy = s.vz = 0; s.still = true; if (s.type !== 'coin') this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z }); }
       if (s.y < l.y - 8) this._remove(s);
       return;
     }
@@ -311,7 +322,7 @@ export class Items {
       if (c.rescue || (e === s.owner && s.age < 1) || e === o || distance(c, s.x, s.z) > 0.7 || !level(c, s.y)) continue;
       this._hit(e, 'blast');
     }
-    for (const b of this.shots) if (b !== s && !b.gone && b.owner !== s.owner && Math.abs(b.y - s.y) < 1.6 && Math.hypot(b.x - s.x, b.z - s.z) < 1.2) { this._break(b); if (b.type === 'bomb') this._explode(b, I.bombRadius); }
+    for (const b of this.shots) if (b !== s && !b.gone && b.type !== 'coin' && b.owner !== s.owner && Math.abs(b.y - s.y) < 1.6 && Math.hypot(b.x - s.x, b.z - s.z) < 1.2) { this._break(b); if (b.type === 'bomb') this._explode(b, I.bombRadius); }
   }
 
   /** 1位の頭の上を飛び、少し上がってから落ちる。落ちる瞬間にキノコを使われると、置いていかれる */
@@ -368,7 +379,8 @@ export class Items {
       if (s.gone || s.type === 'blue') continue;
       if (GOOD.has(s.type)) {                                    // 落ちているキノコとスターは、触った車に効く
         const e = s.still && this.race.entries.find(({ kart: k }) => !k.rescue && !(k.spin > 0) && !(k.bullet > 0) && level(k, s.y) && distance(k, s.x, s.z) < 0.6);
-        if (e) { this._remove(s); this._power(s.type, e.kart); this.events.push({ type: 'use', id: s.type, x: s.x, y: s.y, z: s.z }); }
+        if (e && s.type === 'coin') { this._remove(s); e.kart.give('coin'); this.events.push({ type: 'coin', x: s.x, y: s.y + 0.7, z: s.z, index: e.index, player: e.isPlayer }); }
+        else if (e) { this._remove(s); this._power(s.type, e.kart); this.events.push({ type: 'use', id: s.type, x: s.x, y: s.y, z: s.z }); }
         continue;
       }
       // もの同士: 構えたアイテムで防げる
@@ -406,7 +418,7 @@ export class Items {
     this._remove(s);
     this.events.push({ type: 'explode', id: s.type, x: s.x, y: s.y + 0.5, z: s.z, radius });
     for (const e of this.race.entries) if (e !== spare && !e.kart.rescue && Math.abs(e.kart.y - s.y) < 4 && distance(e.kart, s.x, s.z) < radius) this._hit(e, 'blast', e === force);
-    for (const o of this.shots) if (!o.gone && o.type !== 'blue' && Math.hypot(o.x - s.x, o.z - s.z) < radius) this._break(o);
+    for (const o of this.shots) if (!o.gone && o.type !== 'blue' && o.type !== 'coin' && Math.hypot(o.x - s.x, o.z - s.z) < radius) this._break(o);
   }
 
   // ---------- CPU ----------

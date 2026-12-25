@@ -55,7 +55,7 @@ export class KartView {
     // スタート前の空ぶかしで回るのは、いちばん後ろの車輪
     const zMin = Math.min(...car.wheels.map((w) => w.z));
     for (const w of car.wheels) w.rear = w.z < zMin + 0.3;
-    this.tyres = car.wheels.filter((w) => w.rear).map((w) => new TyreSpin(this.body, w));
+    this.tyres = car.wheels.filter((w) => w.rear && !car.rig?.legs).map((w) => new TyreSpin(this.body, w));
     this.revSpeed = 0; this.revFast = 0;
     this.single = single; this.lastDrift = 1;
     this.contacts.forEach((c, i) => { if (!single || i === 0) c.fire = new DriftBurst(scene); });
@@ -116,7 +116,7 @@ export class KartView {
     this.revSpeed = damp(this.revSpeed, REV[k.rev] || 0, k.rev ? 9 : k.speed > 1 ? 2.2 : 9, dt);
     this.revFast = (this.revFast + this.revSpeed * dt * 0.22) % 5;
     for (const t of this.tyres) t.set(Math.min(1, this.revSpeed / 9), this.revFast);
-    const shake = k.rev ? Math.sin(time * 95) * 0.009 : 0;
+    const shake = k.rev && !this.car.rig?.legs ? Math.sin(time * 95) * 0.009 : 0;
     this.body.rotation.set(this.pitch + shake, spin * Math.PI * 2, this.roll, 'YXZ');
     this._crash();
     this.flat = damp(this.flat, k.flat && k.spin > 0.12 ? 1 : 0, k.flat ? 30 : 14, dt);
@@ -127,7 +127,7 @@ export class KartView {
     this.group.updateMatrixWorld();
 
     // ドリフト中の前輪は逆ハンドル
-    animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed * dt,
+    animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed > 0.5 ? this.revSpeed * dt : 0,
       { dt, air: !k.grounded, drift: k.drift, height: Math.max(0, this.pos.y - l.y), live: near });
     if (this.car.rig) this._rider(k);
     if (this.flat > 0.01 || this.flapping) {                       // ペタンコの車輪は、薄い板になってパタパタ回る
@@ -233,8 +233,8 @@ export class KartView {
       }
     } else if (this.shining) for (const [m, old] of this.glow) { m.emissive.copy(old.color); m.emissiveIntensity = old.power; }
     this.shining = on;
-    // スミを受けたほかの車は、消えるまで真っ黒になる。自分の車は、画面のスミで分かるので変えない
-    const soot = k.ink > 0 && !on && k !== this.fx.karts?.[0] ? 1 : 0;
+    // スミを受けた車は、消えるまで真っ黒になる
+    const soot = k.ink > 0 && !on ? 1 : 0;
     if (soot !== this.soot) {
       this.soot = soot > this.soot ? Math.min(1, this.soot + dt * 12) : Math.max(0, this.soot - dt * 4);
       for (const m of this.glow.keys()) { m.color.setScalar(1 - this.soot); m.envMapIntensity = (m.userData.env ??= m.envMapIntensity) * (1 - this.soot); }
@@ -277,7 +277,7 @@ export class KartView {
       if (e.type === 'spin') this._dust(12);
       if (e.type === 'zap') this.squashV -= 9;
       if (e.type === 'hit') this._burst(12, 0xffe14a, 6, 0.7, KIND.STAR);
-      if (e.type === 'coins') this.fx.shards.burst(this.pos.x, this.pos.y + 1, this.pos.z, e.lost, { colors: [0xffc400], kind: 'coin', speed: 5, up: 11, size: 0.75, life: 1.1, vx: this.kart.vx * 0.4, vz: this.kart.vz * 0.4 });
+      if (e.type === 'coins' && !e.onRoad) this.fx.shards.burst(this.pos.x, this.pos.y + 1, this.pos.z, e.lost, { colors: [0xffc400], kind: 'coin', speed: 5, up: 11, size: 0.75, life: 1.1, vx: this.kart.vx * 0.4, vz: this.kart.vz * 0.4 });
       if (e.type === 'bump' && !e.quiet && e.power > 1.5) this._hit(e.x, e.y, e.z, 8);
       if (e.type === 'wall') this._hit(this.pos.x + this.kart.loc.rx * e.side * this.halfW, this.pos.y + 0.4, this.pos.z + this.kart.loc.rz * e.side * this.halfW, 14);
     }

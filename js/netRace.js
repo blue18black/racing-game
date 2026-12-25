@@ -8,7 +8,7 @@ import { Kart } from './kart.js';
 const I = CONFIG.items, N = CONFIG.net, P = CONFIG.physics;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const REV = ['', 'early', 'perfect', 'good', 'late'], SPIN = ['spin', 'flat', 'blast'], SHOTS = ['banana', 'green', 'red', 'bomb', 'blue', 'mushroom', 'star'];
+const REV = ['', 'early', 'perfect', 'good', 'late'], SPIN = ['spin', 'flat', 'blast'], SHOTS = ['banana', 'green', 'red', 'bomb', 'blue', 'mushroom', 'star', 'coin'];
 const ITEMS = Object.keys(I.odds), PHASES = ['hover', 'lift', 'drop'];
 const at = (list, v) => Math.max(0, list.indexOf(v));
 

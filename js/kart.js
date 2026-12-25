@@ -33,7 +33,7 @@ export class Kart {
 
   /** アイテムの効果とコインを、レース開始の状態に戻す */
   resetItems() {
-    this.coins = 0;
+    this.coins = this.spilled = 0;                                         // spilled = 攻撃を受けて、これから道に落ちる枚数
     this.star = this.mini = this.ink = this.guard = this.bullet = 0;       // 無敵、小さい、スミ、攻撃直後の保護、ロケットの残り時間
     this._scale(1);
   }
@@ -41,7 +41,7 @@ export class Kart {
   /** 攻撃を受ける。無敵や保護中なら false */
   hit(kind, time, force = false) {
     if (this.mighty || (this.guard > 0 && !force) || this.rescue) return false;
-    this.loseCoins();
+    this.spilled += this.loseCoins(true);
     this.spinOut(time ?? { blast: I.blastTime, flat: I.flatTime }[kind] ?? I.spinTime, kind);
     this.guard = this.spin + I.guardTime;
     if (kind === 'blast') { this.vy = I.blastJump; this.grounded = false; this.airTime = 0; this.rampAir = this.trickReady = false; }
@@ -61,10 +61,12 @@ export class Kart {
   /** 踏まれてペタンコになっている */
   get flat() { return this.spin > 0 && this.spinKind === 'flat'; }
   get mighty() { return this.star > 0 || this.bullet > 0; }
-  loseCoins() {
+  /** 決まった枚数を失う。onRoad は、道に落ちて拾えるとき */
+  loseCoins(onRoad = false) {
     const lost = Math.min(I.coinLoss, this.coins);
     this.coins -= lost;
-    if (lost) this.emit('coins', { lost });
+    if (lost) this.emit('coins', { lost, onRoad });
+    return lost;
   }
 
   /** config.js の値と車の性能から、この車の数値を決める */

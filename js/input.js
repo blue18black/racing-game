@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 
 const KEYS = {
-  ArrowUp: 'accel', KeyW: 'accel', Space: 'accel', ArrowDown: 'brake', KeyS: 'brake',
+  ArrowUp: 'accel', KeyW: 'accel', Space: 'accel', ArrowDown: 'down', KeyS: 'down',      // down は、アイテムを後ろへ使う合図だけ。ブレーキは K
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   // 右手用。左手の WASD と組み合わせる
   KeyL: 'accel', KeyK: 'brake', KeyJ: 'jump', KeyI: 'item',
@@ -93,7 +93,7 @@ export class Input {
   }
 
   _gamepad() {
-    const out = { steer: 0, accel: false, brake: false, jump: false, item: false };
+    const out = { steer: 0, accel: false, brake: false, jump: false, item: false, down: false };
     for (const p of navigator.getGamepads?.() || []) {
       if (!p || !p.connected) continue;
       const b = (i) => !!p.buttons[i]?.pressed;
@@ -106,6 +106,7 @@ export class Input {
       // 画面の選択。倒したままにすると、少し待ってから続けて動く
       const y = p.axes[1] || 0;
       const dir = b(12) || y < -0.55 ? 'up' : b(13) || y > 0.55 ? 'down' : b(14) || x < -0.55 ? 'left' : b(15) || x > 0.55 ? 'right' : '';
+      out.down = b(13) || y > 0.55;
       const h = this.padHold, t = performance.now();
       if (dir !== h.dir) { h.dir = dir; h.wait = t + 380; if (dir) this.menu.add(dir); } else if (dir && t > h.wait) { h.wait = t + 130; this.menu.add(dir); }
       if (b(0) && !this.padPrev.ok) this.menu.add('ok');
@@ -127,7 +128,7 @@ export class Input {
     s.jump = this._down('jump') || g.jump || t.jump;
     if (this.queue.has('jump') && !this.starting) s.jumpPressed = true;   // 物理計算が受け取るまで残す
     s.item = this._down('item') || g.item || t.item;
-    s.itemBack = t.back;
+    s.itemBack = t.back || g.down || this._down('down');
     s.pedal = t.brake;                 // 画面のブレーキボタンは、いつでもブレーキ
     if (this.queue.has('item') && !this.starting) s.itemPressed = true;
     if (this.override) Object.assign(s, this.override(s));

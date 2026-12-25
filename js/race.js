@@ -111,7 +111,7 @@ export class Race {
     this.items = this.net ? this.net.items(this) : new Items(this);
   }
 
-  /** アイテムを構えている間の↓は「後ろへ」の合図だけにして、ブレーキをかけない。↓を離すまで続く */
+  /** アイテムを構えている間のブレーキは「後ろへ」の合図だけにして、速さは落とさない。離すまで続く */
   _drive(input) {
     const e = this.player;
     if (!input.brake || input.pedal) this.brakeUse = '';
