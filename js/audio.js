@@ -175,15 +175,17 @@ class Audio {
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this._levels();
+    this._levels(true);                                           // 最初から設定の音量にする。1から下げると、音を消していても最初に一瞬鳴る
   }
 
-  _levels() {
+  /** 音量を反映する。now なら、なめらかに変えずにすぐ変える */
+  _levels(now = false) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, k = (v) => (v / 10) ** 1.6;                // 耳に合わせて、小さい側を細かく
-    this.bgm.gain.setTargetAtTime(k(this.volume.bgm) * 0.95 * (this.paused ? 0.35 : 1), t, 0.05);
-    this.sfxBus.gain.setTargetAtTime(k(this.volume.sfx) * 1.1, t, 0.03);
-    this.raceBus.gain.setTargetAtTime(this.paused ? 0 : 1, t, 0.03);
+    const to = (g, v, time) => { if (now) g.value = v; else g.setTargetAtTime(v, t, time); };
+    to(this.bgm.gain, k(this.volume.bgm) * 0.95 * (this.paused ? 0.35 : 1), 0.05);
+    to(this.sfxBus.gain, k(this.volume.sfx) * 1.1, 0.03);
+    to(this.raceBus.gain, this.paused ? 0 : 1, 0.03);
   }
   /** kind は bgm か sfx。0〜10 */
   setVolume(kind, v) { this.volume[kind] = clamp(Math.round(v), 0, 10); save.setSound(this.volume); this._levels(); }
