@@ -65,6 +65,9 @@ export class Hud {
   setTrack(track, best = null) {
     this.track = track;
     this.cache = {};
+    // 前のレースの文字や光を片づける。残すと、画面を戻したときに「GOAL!」などがもう一度動く
+    $('message').className = 'rich'; $('message').textContent = $('message').dataset.t = '';
+    $('flash').className = '';
     this._minimap();
     $('bestBox').hidden = best === null;
     $('best').textContent = best ? formatTime(best) : '--:--.---';

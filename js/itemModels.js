@@ -1,6 +1,6 @@
 // アイテムのモデル(models/items/*.glb を縮めたもの)を読み込み、色を焼き込んだ1つの形にまとめる。
 import {
-  BackSide, BoxGeometry, BufferAttribute, Color, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PMREMGenerator, Scene, SphereGeometry,
+  BackSide, BoxGeometry, BufferAttribute, Color, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PMREMGenerator, Scene, SphereGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadPacked } from './loadModel.js';
@@ -25,7 +25,7 @@ export async function loadItemModels(renderer, onLoad = () => {}) {
     try {
       const { scene } = await loadPacked(`${DIR}${id}.bin`);
       geometries[id] = bake(scene);
-      if (id === 'squid') shade(geometries[id]);
+      if (id === 'squid') { shade(geometries[id]); sharpen(geometries[id]); geometries[id].scale(1, 1, 0.35); }      // 平たいイカ。横に切ると楕円になる
       if (id === 'green') geometries.red = bake(scene, RED);
     }
     catch (e) {
@@ -76,7 +76,39 @@ function shade(g) {
     const gap = Math.abs(n.getX(i) * z - n.getZ(i) * x) / (Math.hypot(x, z) || 1);                                      // 隣の足のほうを向いた面
     const lit = 0.5 - 0.5 * (n.getX(i) * -0.5 + ny * 0.7 + n.getZ(i) * 0.5);                                              // 0=光の当たる側、1=陰
     const neck = Math.max(0, 1 - Math.abs(y - 0.93) / 0.16) * Math.min(1, Math.max(0, (0.6 - Math.hypot(x, z)) * 8));        // 頭と胴の境目
-    v.lerp(dark, Math.min(0.7, lit ** 1.5 * 0.5 + Math.max(0, -ny) * 0.25 + neck * 0.14 + leg * gap * 0.45)).toArray(c.array, i * 3);
+    v.lerp(dark, Math.min(0.35, lit ** 1.5 * 0.2 + Math.max(0, -ny) * 0.1 + neck * 0.1 + leg * gap * 0.25)).toArray(c.array, i * 3);
+  }
+}
+
+// 足を細くした後のイカの横幅。高さ0.9から0.12ずつ下がった所の値で、このままだと横がでこぼこに見える
+const SQUID_WIDTH = [0.475, 0.52, 0.542, 0.533, 0.578, 0.591, 0.585, 0.583, 0.61, 0.616];
+/** 首から足先まで、なだらかに広がる線にそろえるための倍率 */
+function smoothSide(y) {
+  const u = Math.max(0, (0.9 - y) / 0.12), i = Math.min(8, Math.floor(u)), f = Math.min(1, u - i), at = (k) => SQUID_WIDTH[Math.min(9, Math.max(0, k))];
+  const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+  const now = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));                      // 点をなめらかにつなぐ
+  return (0.475 + 0.145 * Math.min(1, u / 9) ** 1.3) / now;
+}
+
+/** イカの足を先へ行くほど細くし、横の線をなだらかにする。足は8本で45度ごとに並び、下へ行くほど外へ開いている */
+function sharpen(g) {
+  const p = g.attributes.position, n = g.attributes.normal, STEP = Math.PI / 4, E = 0.002;
+  const P = new Vector3(), N = new Vector3(), A = new Vector3(), B = new Vector3(), Q = new Vector3();
+  for (let i = 0; i < p.count; i++) {
+    P.fromBufferAttribute(p, i);
+    if (P.y > 0.9) continue;
+    const a = (Math.floor(Math.atan2(P.x, P.z) / STEP) + 0.5) * STEP, sx = Math.sin(a), sz = Math.cos(a);
+    const move = (v) => {
+      const t = Math.min(1, Math.max(0, (0.44 - v.y) / 0.5)), k = 1 - 0.68 * t * t * (3 - 2 * t), r = 0.42 + 0.2 * t;      // k = 太さ、r = 足の中心までの距離
+      const y = v.y - 0.12 * t * t, w = smoothSide(y);
+      return v.set((sx * r + (v.x - sx * r) * k) * w, y, (sz * r + (v.z - sz * r) * k) * w);
+    };
+    // 面の向きも、形に合わせて求め直す
+    N.fromBufferAttribute(n, i).normalize();
+    A.set(Math.abs(N.y) < 0.9 ? 0 : 1, Math.abs(N.y) < 0.9 ? 1 : 0, 0).cross(N).normalize(); B.crossVectors(N, A);
+    move(A.multiplyScalar(E).add(P)); move(B.multiplyScalar(E).add(P)); move(Q.copy(P));
+    N.crossVectors(A.sub(Q), B.sub(Q)).normalize();
+    p.setXYZ(i, Q.x, Q.y, Q.z); n.setXYZ(i, N.x, N.y, N.z);
   }
 }
 
