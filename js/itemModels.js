@@ -66,15 +66,17 @@ function bake(scene, recolor = []) {
   return mergeGeometries(list);
 }
 
-/** 白いイカが平たく見えないように、下を向いた面と足のすき間に青い影の色を付ける */
+/** 白いイカが平たく見えないように、影の色を付ける。左上から光が当たった陰、下を向いた面、頭の下、足のすき間 */
 function shade(g) {
-  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, dark = new Color(0x7f93cf), v = new Color();
+  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, dark = new Color(0x5f74bd), v = new Color();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(c, i);
     if (v.r < 0.9) continue;                                          // 黒い目はそのまま
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = n.getY(i), leg = Math.min(1, Math.max(0, (0.62 - y) * 4));
     const gap = Math.abs(n.getX(i) * z - n.getZ(i) * x) / (Math.hypot(x, z) || 1);                                      // 隣の足のほうを向いた面
-    v.lerp(dark, Math.min(0.9, (1 - ny) * 0.2 + Math.max(0, -ny) * 0.7 + leg * gap * 0.55)).toArray(c.array, i * 3);
+    const lit = 0.5 - 0.5 * (n.getX(i) * -0.5 + ny * 0.7 + n.getZ(i) * 0.5);                                              // 0=光の当たる側、1=陰
+    const neck = Math.max(0, 1 - Math.abs(y - 0.93) / 0.16) * Math.min(1, Math.max(0, (0.6 - Math.hypot(x, z)) * 8));        // 頭と胴の境目
+    v.lerp(dark, Math.min(0.92, 0.07 + lit ** 1.25 * 0.95 + Math.max(0, -ny) * 0.4 + neck * 0.4 + leg * gap * 0.5)).toArray(c.array, i * 3);
   }
 }
 

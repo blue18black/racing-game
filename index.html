@@ -17,7 +17,7 @@
   /* 見出しと数字は Game Title、文章は Game Text。太さは1種類なので、どの太さの指定でも同じ字を使う */
   @font-face { font-family:"Game Title"; font-weight:100 900; src:url(fonts/title.woff2) format("woff2"); font-display:swap; }
   @font-face { font-family:"Game Text"; font-weight:100 900; src:url(fonts/text.woff2) format("woff2"); font-display:swap; }
-  :root { --ink:#141f42; --night:#0b1533; --glass:rgba(11,20,50,.8); --gold:linear-gradient(#ffe25a,#ffbf1f); --yellow:#ffd93b; --red:#ff4b4b; --blue:#2f6bff;
+  :root { --ink:#141f42; --night:#0b1533; --glass:rgba(11,20,50,.8); --gold:linear-gradient(#ffe25a,#ffbf1f); --yellow:#ffd93b; --red:#ff4b4b; --slot:clamp(106px,26vmin,212px); --blue:#2f6bff;
     --safe-l:max(18px,env(safe-area-inset-left)); --safe-r:max(18px,env(safe-area-inset-right)); --safe-b:max(16px,env(safe-area-inset-bottom)); }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; overscroll-behavior:none; background:#7cc8ff; color:#fff; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
@@ -56,7 +56,7 @@
   #coinBox::before { content:""; display:inline-block; width:1.15em; height:1.15em; margin:-.2em .12em -.25em 0; background:var(--coin) center/contain no-repeat; }
   #coinBox.max { color:var(--yellow); } #coinBox.up { animation:bump .25s; } #coinBox.down { animation:drop .5s; }
   @keyframes drop { 20%,60% { transform:translateX(-6px); color:var(--red); } 40%,80% { transform:translateX(6px); color:var(--red); } }
-  #itemSlot { position:absolute; left:50%; top:12px; width:clamp(88px,20vmin,160px); aspect-ratio:1; margin-left:calc(clamp(88px,20vmin,160px) / -2); border-radius:26%; border:4px solid rgba(255,255,255,.92); background:rgba(11,20,50,.42); box-shadow:0 4px 18px rgba(4,8,24,.35); }
+  #itemSlot { position:absolute; left:50%; top:12px; width:var(--slot); aspect-ratio:1; margin-left:calc(var(--slot) / -2); border-radius:26%; border:4px solid rgba(255,255,255,.92); background:rgba(11,20,50,.42); box-shadow:0 4px 18px rgba(4,8,24,.35); }
   .reel { position:absolute; inset:0; overflow:hidden; border-radius:inherit; clip-path:inset(0 round 20%); }
   #itemSlot.full { background:radial-gradient(#fff,#cfe2ff); border-color:var(--yellow); box-shadow:0 0 22px rgba(255,205,40,.75); animation:bump .35s; } 
   .itemIcon { position:absolute; inset:4%; width:92%; height:92%; pointer-events:none; }
@@ -82,6 +82,8 @@
   #rankBox.bump { animation:rank .45s cubic-bezier(.2,.9,.3,1); } #rankBox.bump .rich::after { animation:shine .75s .12s ease-out both; }
   @keyframes rank { 0% { transform:scale(1.7) rotate(-7deg); } 45% { transform:scale(.92) rotate(2deg); } 100% { transform:none; } }
   @keyframes bump { 40% { transform:scale(1.25); } }
+  /* 縦画面: アイテム枠は時計の下、コインはラップの下 */
+  @media (max-aspect-ratio:1/1) { #itemSlot { top:58px; } #coinBox { display:block; margin:.35em 0 0; } .touch #rankBox { top:96px; } }
   #minimap { position:absolute; right:var(--safe-r); top:74px; width:clamp(104px,25vmin,180px); aspect-ratio:1; }
   .viewer #pauseButton { display:none; }
   #pauseButton { position:fixed; right:var(--safe-r); top:10px; width:46px; height:46px; border:0; border-radius:50%; background:var(--glass); box-shadow:inset 0 0 0 2px rgba(255,255,255,.75); pointer-events:auto; cursor:pointer; }

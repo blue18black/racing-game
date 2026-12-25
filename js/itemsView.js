@@ -285,7 +285,7 @@ export class ItemsView {
     for (const q of items.squids) {
       if (!q.entry.isPlayer || items.race.demo) continue;                // ほかの車に来たイカは見せない
       const v = views[q.entry.index], fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), away = Math.max(0, q.t - T - 0.25);
-      const out = v.halfL + 2.3 + away * 6, y = 1 + (1 - ease(q.t / 0.45)) * 6 + away * away * 26 + Math.sin(time * 7) * 0.08;
+      const out = v.halfL + 2.8 + away * 6, y = 0.35 + (1 - ease(q.t / 0.45)) * 6 + away * away * 26 + Math.sin(time * 7) * 0.08;
       const puff = q.t < T ? 1 + 0.22 * ease((q.t - T + 0.4) / 0.4) : 1 - 0.25 * Math.max(0, 1 - (q.t - T) * 5);   // ふくらんで、しぼむ
       this._put(this.squids, v.pos.x + fx * out, v.pos.y + y, v.pos.z + fz * out, 0, v.yaw + Math.PI + Math.sin(time * 5) * 0.12, Math.sin(time * 6) * 0.08, 1.8 * puff, 2 - puff);
     }
