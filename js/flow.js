@@ -54,7 +54,7 @@ export class Flow {
   }
 
   modeSelect() {
-    this.app.menu();
+    this.app.menu('title');
     const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; if (id === 'online') this.online.menu(); else this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
     this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
   }
@@ -64,7 +64,7 @@ export class Flow {
   }
 
   classSelect() {
-    this.app.menu();
+    this.app.menu('title');
     const ids = ['50', '100', '150', 'mirror'];
     const list = ids.map((id, i) => {
       const locked = id === 'mirror' && !save.mirrorOpen;

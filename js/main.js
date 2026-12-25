@@ -101,7 +101,7 @@ async function boot() {
   // ---------- flow.js から呼ばれる ----------
   const app = {
     ui, showroom,
-    /** メニュー画面。後ろは絵と写真だけで、3Dは描かない */
+    /** メニュー画面。後ろは絵と写真だけで、3Dは描かない。曲は、マシンを選ぶ前が title、選ぶ所からが menu */
     menu(song = 'menu') {
       net = null;
       audio.music(song);

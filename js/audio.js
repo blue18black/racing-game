@@ -239,7 +239,7 @@ class Audio {
   /** 曲を切り替える。null で止める。then があれば、短い曲のあとに続ける */
   music(name, options = {}) {
     const w = this.want;
-    if (name === 'title' && !RECORDED.title) name = 'menu';       // タイトルの曲がまだないとき
+    if (name === 'title' && !RECORDED.title) name = 'menu';       // タイトルの曲ファイルがないとき
     if (name && w?.name === name && w.options.rate === options.rate) return;
     this.want = name ? { name, options } : null;
     if (this.ctx) this._play(this.want);

@@ -29,7 +29,7 @@ export class Online {
 
   // ---------- 部屋を作る、入る ----------
   menu(code = '', note = '') {
-    this.app.menu();
+    this.app.menu('title');
     const name = h('input.field', { type: 'text', maxLength: 8, value: save.last.name || '', placeholder: 'プレイヤー', ariaLabel: 'なまえ', autocomplete: 'off', oninput: () => save.remember({ name: name.value }) });
     const digits = h('input.field.code', { type: 'text', inputMode: 'numeric', maxLength: 6, value: code, placeholder: '6けたの番号', ariaLabel: '部屋の番号', autocomplete: 'off' });
     const text = h('p.note', { role: 'status' }, note);
