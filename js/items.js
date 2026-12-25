@@ -409,6 +409,7 @@ export class Items {
         if (s.held && this._shield(e, s)) break;                 // ほかの車が構えている物は、車に当たるときだけ防ぐ
         if (s.type === 'bomb') this._explode(s, I.bombRadius);
         else if (!(k.guard > 0) || k.mighty) { this._hit(e, 'spin'); this._break(s); }
+        else if (s.type === 'red' && !s.held) this._break(s);   // くらっている最中の相手に当たったアカは、割れるだけ
         else continue;
         break;
       }
