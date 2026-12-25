@@ -9,6 +9,8 @@ const ENGINES = {
   'racing-car': ['gas', 1.35], 'retro-car': ['gas', 0.95], 'offroad-car': ['gas', 0.7], motorbike: ['gas', 1.2], scooter: ['gas', 1.5], 'cruiser-bike': ['gas', 0.62],
   'police-car': ['gas', 1.05], ambulance: ['gas', 0.75], 'fire-truck': ['gas', 0.55], tricycle: ['wheel', 0.9], 'delivery-bicycle': ['wheel', 1.3], skateboard: ['wheel', 1], 'baby-car': ['wheel', 1.2],
   'ball-rider': ['wheel', 0.6], 'e-kickboard': ['electric', 1.25], 'balance-scooter': ['electric', 1.1], 'flying-cloud': ['air', 1.2], 'big-truck': ['gas', 0.48], robot: ['electric', 0.55], 'magic-carpet': ['air', 1],
+  runner: ['air', 0.9], swimmer: ['air', 0.6], 'first-grader': ['air', 1.1], stilts: ['wheel', 0.8], angel: ['air', 1.4], 'dragon-rider': ['air', 0.5], 'jet-plane': ['air', 1.7], ufo: ['electric', 1.4],
+  vacuum: ['electric', 0.8], 'shopping-cart': ['wheel', 1.4], jockey: ['wheel', 0.55], carriage: ['wheel', 0.5], rickshaw: ['wheel', 0.7], 'steam-loco': ['gas', 0.42],
 };
 
 const FINAL = { rate: 1.09 };                                    // 最終ラップの曲の速さ。高さも一緒に上がる(約1.5半音)

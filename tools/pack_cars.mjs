@@ -29,6 +29,13 @@ const normalMatrix = (m) => {                                       // 左上3x3
   return [[e * i - f * h, f * g - d * i, d * h - e * g], [c * h - b * i, a * i - c * g, b * g - a * h], [b * f - c * e, c * d - a * f, a * e - b * d]].map((r) => r.map((v) => v * s)).concat(s);
 };
 
+const inverse = (m) => {                                             // 移動・回転・拡大縮小だけの行列の逆
+  const [a, b, c, , d, e, f, , g, h, i, , x, y, z] = m, D = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e);
+  const r = [(e * i - f * h) / D, (c * h - b * i) / D, (b * f - c * e) / D, 0, (f * g - d * i) / D, (a * i - c * g) / D, (c * d - a * f) / D, 0, (d * h - e * g) / D, (b * g - a * h) / D, (a * e - b * d) / D, 0];
+  return [...r, ...[0, 1, 2].map((k) => -(r[k] * x + r[4 + k] * y + r[8 + k] * z)), 1];
+};
+const RIG = /^rig_/;                                                // 乗り手の骨
+
 function load(file) {
   const src = readFileSync(file), n = src.readUInt32LE(12), g = JSON.parse(src.subarray(20, 20 + n).toString('utf8')), bin = src.subarray(28 + n);
   const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
@@ -46,24 +53,36 @@ function load(file) {
 function gather({ g, read }) {
   const parent = new Map(); g.nodes.forEach((n, i) => (n.children || []).forEach((c) => parent.set(c, i)));
   const animated = new Set((g.animations || []).flatMap((a) => a.channels.map((c) => c.target.node)));
-  const moves = (i) => animated.has(i) || /^(wheel_|steer_F|siren_[AB]$|steer_R$|body$)/.test(g.nodes[i].name);
+  const moves = (i) => animated.has(i) || /^(wheel_|steer_F|siren_[AB]$|steer_R$|body$|driver$|spin_|stilt_|wand$)/.test(g.nodes[i].name);
   const cache = new Map(), world = (i) => { if (!cache.has(i)) cache.set(i, parent.has(i) ? mul(world(parent.get(i)), local(g.nodes[i])) : local(g.nodes[i])); return cache.get(i); };
+  // 骨で動く形は、部品ごとに座標が違う。骨の元の姿勢に合わせて、車の座標にそろえる
+  const place = (g.skins || []).map((s) => {
+    if (s.joints.join() !== g.skins[0].joints.join()) throw new Error('骨の並びが部品ごとに違うものには対応していません');
+    const all = s.joints.map((j, k) => mul(world(j), [...read(s.inverseBindMatrices).data.subarray(k * 16, k * 16 + 16)]));
+    if (all.some((m) => m.some((v, i) => Math.abs(v - all[0][i]) > 1e-4))) throw new Error('骨の元の姿勢がそろっていません');
+    return all[0];
+  });
+  const bones = g.skins ? { joints: g.skins[0].joints, inverse: g.skins[0].joints.flatMap((j) => inverse(world(j))) } : null;
   const groups = new Map();
   g.nodes.forEach((node, i) => {
     if (node.mesh === undefined) return;
     let owner = i, m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     while (!moves(owner) && parent.has(owner)) { m = mul(local(g.nodes[owner]), m); owner = parent.get(owner); }
+    const skin = node.skin !== undefined;
+    if (skin) m = place[node.skin];
     const N = normalMatrix(m), flip = N[3] < 0, mesh = g.meshes[node.mesh], names = mesh.extras?.targetNames || [];
     for (const p of mesh.primitives) {
       if ((p.mode ?? 4) !== 4) throw new Error('三角形以外の形には対応していません');
       const mat = g.materials[p.material], pbr = mat.pbrMetallicRoughness || {}, ext = mat.extensions || {}, base = pbr.baseColorFactor || [1, 1, 1, 1];
+      if (mat.name === 'liquid') continue;                            // 泳ぐ人の水は js/rider.js が作る
       const glow = (mat.emissiveFactor || [0, 0, 0]).some((v) => v > 0.01);
       const kind = mat.alphaMode === 'BLEND' ? 'glass' : /^siren_[AB]$/.test(mat.name) ? mat.name : 'body';
       const targets = (p.targets || []).map((t) => read(t.POSITION).data);
       const morph = targets.some((t) => t.some((v) => Math.abs(v) > 1e-7)) ? names : [];
-      const key = `${owner}|${kind}|${morph.join()}`;
-      if (!groups.has(key)) groups.set(key, { owner, kind, names: morph, pos: [], nor: [], col: [], sur: [], mor: morph.map(() => []), index: [], opacity: base[3] });
+      const key = `${owner}|${kind}|${skin}|${morph.join()}`;
+      if (!groups.has(key)) groups.set(key, { owner, kind, names: morph, pos: [], nor: [], col: [], sur: [], mor: morph.map(() => []), index: [], opacity: base[3], skin: skin ? bones : null, joint: [], weight: [] });
       const o = groups.get(key), start = o.pos.length / 3, P = read(p.attributes.POSITION), Q = read(p.attributes.NORMAL).data, C = p.attributes.COLOR_0 === undefined ? null : read(p.attributes.COLOR_0);
+      if (skin) for (const [name, list] of [['JOINTS_0', o.joint], ['WEIGHTS_0', o.weight]]) for (const v of read(p.attributes[name]).data) list.push(v);
       const lin = (d, v, out, w) => { for (let r = 0; r < 3; r++) out.push(m[r] * d[v * 3] + m[4 + r] * d[v * 3 + 1] + m[8 + r] * d[v * 3 + 2] + w * m[12 + r]); };
       // クリアコートは、ざらつきを小さくしてツヤで表す
       const surface = [pbr.metallicFactor ?? 1, ext.KHR_materials_clearcoat ? Math.min(0.22, pbr.roughnessFactor ?? 1) : pbr.roughnessFactor ?? 1, glow ? 0.7 : 0, 0];
@@ -92,6 +111,7 @@ function quantize(o, nq) {
     for (let c = 0; c < 3; c++) r.push(Math.round(o.nor[v * 3 + c] * nq));
     for (let c = 0; c < 3; c++) r.push(Math.round(Math.sqrt(o.col[v * 3 + c]) * 255));
     for (let c = 0; c < 4; c++) r.push(Math.round(o.sur[v * 4 + c] * 255));
+    if (o.skin) { for (let c = 0; c < 4; c++) r.push(o.joint[v * 4 + c]); for (let c = 0; c < 4; c++) r.push(Math.round(o.weight[v * 4 + c] * (nq > 127 ? 65535 : 255))); }
     for (const t of o.mor) for (let c = 0; c < 3; c++) r.push(Math.round((t[v * 3 + c] - mq.o) / mq.s));
     const k = r.join();
     if (!seen.has(k)) { seen.set(k, rows.length); rows.push(r); }
@@ -136,29 +156,32 @@ function write({ g, read }, parts, file) {
     return accessors.length - 1;
   };
   const delta = (a, n) => { for (let i = a.length - 1; i >= n; i--) a[i] -= a[i - n]; return a; };
-  const materials = [], meshes = [], nodes = g.nodes.map((n) => { const { mesh, matrix, ...rest } = n; return { ...rest, ...(matrix ? { matrix } : {}), children: [...(n.children || [])] }; });
+  const materials = [], meshes = [], nodes = g.nodes.map((n) => { const { mesh, matrix, skin, ...rest } = n; return { ...rest, ...(matrix ? { matrix } : {}), children: [...(n.children || [])] }; });
+  let bones = null;
   const box = { min: [0, 0, 0], max: [65535, 65535, 65535] };
   for (const p of parts) {
     if (!p.index.length) continue;
     let c = 0;
-    const take = (T, n, type, ct, d) => { const a = new T(p.rows.length * n); p.rows.forEach((r, v) => { for (let i = 0; i < n; i++) a[v * n + i] = r[c + i]; }); c += n; return put(d ? delta(a, n) : a, type, ct, d ? box : {}); };
+    const take = (T, n, type, ct, d) => { const a = new T(p.rows.length * n); p.rows.forEach((r, v) => { for (let i = 0; i < n; i++) a[v * n + i] = r[c + i]; }); c += n; return put(d === true ? delta(a, n) : a, type, ct, d === true ? box : d || {}); };
     const attributes = { POSITION: take(Uint16Array, 3, 'VEC3', 5123, true), NORMAL: p.nq > 127 ? take(Int16Array, 3, 'VEC3', 5122) : take(Int8Array, 3, 'VEC3', 5120), COLOR_0: take(Uint8Array, 3, 'VEC3', 5121), _SURFACE: take(Uint8Array, 4, 'VEC4', 5121) };
+    if (p.skin) { bones = p.skin; attributes.JOINTS_0 = take(Uint8Array, 4, 'VEC4', 5121); attributes.WEIGHTS_0 = p.nq > 127 ? take(Uint16Array, 4, 'VEC4', 5123, { normalized: true }) : take(Uint8Array, 4, 'VEC4', 5121, { normalized: true }); }
     const targets = p.names.map(() => ({ POSITION: take(Uint16Array, 3, 'VEC3', 5123, true) }));
     const big = p.rows.length > 65535, indices = put(delta(new (big ? Uint32Array : Uint16Array)(p.index), 1), 'SCALAR', big ? 5125 : 5123);
     let material = materials.findIndex((m) => m.name === p.kind);
     if (material < 0) { material = materials.length; materials.push({ name: p.kind, ...(p.kind === 'glass' ? { extras: { opacity: p.opacity } } : {}) }); }
     meshes.push({ primitives: [{ attributes, indices, material, ...(targets.length ? { targets } : {}), extras: { q: p.q, nq: p.nq, ...(p.mq ? { mq: p.mq } : {}), ...(p.split ? { split: p.split } : {}) } }], ...(targets.length ? { extras: { targetNames: p.names } } : {}) });
-    nodes.push({ name: `part_${meshes.length}`, mesh: meshes.length - 1 });
+    nodes.push({ name: `part_${meshes.length}`, mesh: meshes.length - 1, ...(p.skin ? { skin: 0 } : {}) });
     nodes[p.owner].children.push(nodes.length - 1);
   }
   // まとめた後に空になった部品を取り除く
-  const animated = new Set((g.animations || []).flatMap((a) => a.channels.map((c) => c.target.node))), roots = g.scenes[g.scene || 0].nodes;
-  const keep = new Set(), visit = (i) => { const kids = nodes[i].children?.filter(visit) || []; if (kids.length) nodes[i].children = kids; else delete nodes[i].children; const k = kids.length || nodes[i].mesh !== undefined || animated.has(i); if (k) keep.add(i); return k; };
+  const roots = g.scenes[g.scene || 0].nodes;
+  const keep = new Set(), visit = (i) => { const kids = nodes[i].children?.filter(visit) || []; if (kids.length) nodes[i].children = kids; else delete nodes[i].children; const k = kids.length || nodes[i].mesh !== undefined || RIG.test(nodes[i].name) || !!nodes[i].extras?.rider; if (k) keep.add(i); return k; };
   roots.forEach(visit);
   const order = [...keep].sort((a, b) => a - b), id = new Map(order.map((v, i) => [v, i]));
   const list = order.map((i) => ({ ...nodes[i], ...(nodes[i].children ? { children: nodes[i].children.map((c) => id.get(c)) } : {}) }));
-  const animations = (g.animations || []).map((a) => ({ name: a.name, channels: a.channels.map((c) => ({ sampler: c.sampler, target: { ...c.target, node: id.get(c.target.node) } })), samplers: a.samplers.map((s) => ({ ...s, ...Object.fromEntries(['input', 'output'].map((k) => { const old = g.accessors[s[k]]; return [k, put(new Float32Array(read(s[k]).data), old.type, 5126, old.min ? { min: old.min, max: old.max } : {})]; })) })) }));
-  let json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: roots.map((r) => id.get(r)) }], nodes: list, meshes, materials, ...(animations.length ? { animations } : {}), accessors, bufferViews, buffers: [{ byteLength: bytes }] }));
+  const animations = (g.animations || []).map((a) => ({ ...a, channels: a.channels.filter((c) => id.has(c.target.node)) })).filter((a) => a.channels.length).map((a) => ({ name: a.name, channels: a.channels.map((c) => ({ sampler: c.sampler, target: { ...c.target, node: id.get(c.target.node) } })), samplers: a.samplers.map((s) => ({ ...s, ...Object.fromEntries(['input', 'output'].map((k) => { const old = g.accessors[s[k]]; return [k, put(new Float32Array(read(s[k]).data), old.type, 5126, old.min ? { min: old.min, max: old.max } : {})]; })) })) }));
+  const skins = bones ? [{ joints: bones.joints.map((j) => id.get(j)), inverseBindMatrices: put(new Float32Array(bones.inverse), 'MAT4', 5126) }] : null;
+  let json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: roots.map((r) => id.get(r)) }], nodes: list, meshes, materials, ...(skins ? { skins } : {}), ...(animations.length ? { animations } : {}), accessors, bufferViews, buffers: [{ byteLength: bytes }] }));
   json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]);
   const head = Buffer.alloc(20), mid = Buffer.alloc(8);
   head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bytes, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
@@ -174,7 +197,10 @@ const only = process.argv.slice(2);
 for (const car of CONFIG.cars) {
   if (only.length && !only.includes(car.id)) continue;
   const src = load(join(ROOT, 'models-hd', car.file)), raw = gather(src), full = raw.map((o) => quantize(o, 1023));
-  const small = raw.map((o) => quantize(o, 127)), near = simplify(small, NEAR), far = simplify(small.map((p, i) => ({ ...p, index: near.r[i] })), FAR);
+  const small = raw.map((o) => quantize(o, 127)), near = simplify(small, NEAR);
+  const coarse = (n) => simplify(small.map((p, i) => ({ ...p, index: near.r[i] })), n);
+  let far = coarse(FAR);
+  if (far.e > 0.03) far = coarse(FAR * 2);                          // 羽のように細かい形は、減らしすぎると欠ける
   const tris = full.reduce((s, p) => s + p.index.length / 3, 0);
   console.log(`${car.id.padEnd(17)} ${tris} ${write(src, full, join(OUT, `${car.id}.bin`))}  近 ${near.n}(ずれ${(near.e * 1000).toFixed(1)}mm) 遠 ${far.n}(${(far.e * 1000).toFixed(1)}mm) ${write(src, small.map((p, i) => compact(p, [near.r[i], far.r[i]])), join(OUT, `${car.id}.s.bin`))}`);
 }

@@ -214,7 +214,7 @@
 <script>
   // プログラム本体が届くまでの分(20%まで)。その先は js/loading.js が進める
   (() => {
-    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 58;
+    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 60;
     let n = 0;
     new PerformanceObserver((list, self) => {
       if (box.classList.contains('real')) { self.disconnect(); return; }

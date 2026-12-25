@@ -1,8 +1,10 @@
 // 車モデルの読み込みと動き。形は tools/pack_cars.mjs が、一緒に動く部品ごとにまとめてある。
-import { AnimationMixer, Box3, BoxGeometry, BufferGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Sphere, Vector3 } from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CONFIG } from './config.js';
 import { itemMaterial } from './itemModels.js';
 import { loadPacked } from './loadModel.js';
+import { Motion, Rider } from './rider.js';
 
 const cache = new Map();
 const DEG = Math.PI / 180;
@@ -33,7 +35,7 @@ export function preloadCar(id, fine = false) {
 /** 車を読み込む。失敗しても仮モデルを返すので、必ず成功する */
 export function loadCar(id, fine = false) {
   const cfg = find(id);
-  return preloadCar(id, fine).then(({ scene, clips, failed }) => prepare(scene.clone(true), clips, cfg, failed));
+  return preloadCar(id, fine).then(({ scene, clips, failed }) => prepare(clone(scene), clips, cfg, failed));
 }
 
 /** 色も質感も頂点に入っている素材。金属や塗装には空が映り込む */
@@ -50,7 +52,7 @@ class CarMaterial extends MeshStandardMaterial {
 }
 
 function dress(scene) {
-  const paint = new CarMaterial(), lods = [], morphs = [], sirens = [];
+  const paint = new CarMaterial(), lods = [], sirens = [];
   scene.traverse((o) => {
     if (!o.isMesh) return;
     const kind = o.material.name;
@@ -65,10 +67,8 @@ function dress(scene) {
       o.geometry = g;
       lods.push({ g, split, rest: g.index.count - split });
     }
-    const d = o.morphTargetDictionary, name = d && Object.keys(d).find((k) => k.endsWith('_sin'));
-    if (name) morphs.push({ w: o.morphTargetInfluences, sin: d[name], cos: d[name.replace('_sin', '_cos')], kind: name.slice(0, -4) });
   });
-  return { lods, morphs, sirens };
+  return { lods, sirens };
 }
 
 /** 遠い車は、粗い形で描く */
@@ -78,8 +78,35 @@ export function setFar(car, far) {
   for (const { g, split, rest } of car.lods) if (far) g.setDrawRange(split, rest); else g.setDrawRange(0, split);
 }
 
+const OUTSIDE = /^(puff_|wing_)/;                 // 当たり判定に入れない部品(煙、炎、翼)
+/** 車体の大きさ。骨で動く形は、今の姿勢で測る(頂点が多いので間引く) */
+function measure(scene) {
+  const box = new Box3(), v = new Vector3();
+  (function visit(o) {
+    if (OUTSIDE.test(o.name)) return;
+    if (o.isSkinnedMesh) {
+      const n = o.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / 9000));
+      for (let i = 0; i < n; i += step) box.expandByPoint(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld));
+    } else if (o.isMesh) { const kids = o.children; o.children = []; box.expandByObject(o, true); o.children = kids; }
+    o.children.forEach(visit);
+  })(scene);
+  return box;
+}
+
+/** 乗り手の体、足、羽、煙、水などの動きは js/rider.js に任せる */
+function rig(scene, clips, cfg) {
+  if (cfg.swim) {                                  // 泳ぐ人の水面。形と色は Motion が作る
+    const m = new Mesh(new BoxGeometry(0.01, 0.01, 0.01), new MeshStandardMaterial({ name: 'liquid', color: 0x3aa7e0 }));
+    m.name = 'liquid'; scene.add(m);
+  }
+  const motion = new Motion(scene, clips), rider = new Rider(scene);
+  motion.wheels = []; motion.siren = [];           // 車輪とサイレンは animateCar で動かす
+  for (const m of [motion.liquid, motion.poolMat, motion.dropMat]) if (m) m.userData.keep = true;       // 水の色は、車体の色の効果で変えない
+  return { motion, rider, wait: 0 };
+}
+
 function prepare(scene, clips, cfg, failed) {
-  const { lods, morphs, sirens } = failed ? { lods: [], morphs: [], sirens: [] } : dress(scene);
+  const { lods, sirens } = failed ? { lods: [], sirens: [] } : dress(scene);
   const turn = new Group();                        // 向きの補正
   turn.rotation.y = (failed ? 0 : cfg.yawDeg) * DEG;
   turn.add(scene);
@@ -87,11 +114,14 @@ function prepare(scene, clips, cfg, failed) {
   model.add(turn);
   model.updateMatrixWorld(true);
 
-  const box = new Box3().setFromObject(model, true);
+  const box = measure(scene);
   const size = box.getSize(new Vector3()), center = box.getCenter(new Vector3());
   const k = CONFIG.modelScale * cfg.scale;
   model.scale.setScalar(k);
-  model.position.set(-center.x * k, -box.min.y * k + cfg.y + (cfg.hover || 0), -center.z * k);
+  // モデルの原点が地面。浮いている物は浮いたまま、水に入っている物は沈んだままにする。hover があれば、その高さに浮かせる
+  const hover = cfg.hover ?? Math.max(0, box.min.y * k);
+  size.y = box.max.y - Math.max(0, box.min.y);
+  model.position.set(-center.x * k, cfg.y + (cfg.hover ? cfg.hover - box.min.y * k : 0), -center.z * k);
   const root = new Group();
   root.add(model);
   root.updateMatrixWorld(true);
@@ -117,6 +147,9 @@ function prepare(scene, clips, cfg, failed) {
     }
   });
   size.multiplyScalar(k);
+  scene.traverse((o) => {              // 画面の外にあるかの判定用。動いてもはみ出さない大きさにする
+    if (o.isSkinnedMesh) o.boundingSphere = new Sphere(new Vector3(0, size.y / 2, 0), size.length() / 2 + 0.8).applyMatrix4(o.matrixWorld.clone().invert());
+  });
 
   // 火花の出る場所 = 一番後ろの車輪の接地点。1輪なら左右に少し分ける
   const back = Math.min(...wheels.map((w) => w.z));
@@ -125,15 +158,10 @@ function prepare(scene, clips, cfg, failed) {
     : rear.length ? [-1, 1].map((s) => contact(rear[0].x + s * Math.min(0.12, rear[0].width / 2), rear[0].z, 0.09, rear[0].radius))
       : [-1, 1].map((s) => contact(s * size.x * 0.33, -size.z * 0.4, 0.12));
   // 炎の噴き出し口。細い乗り物は1本、車は2本
-  const y = Math.min(0.6, Math.max(0.28, size.y * 0.2)) + (cfg.hover || 0) * 0.5, z = -size.z / 2 + 0.08;
+  const y = Math.min(0.6, Math.max(0.28, size.y * 0.2)) + hover * 0.5, z = -size.z / 2 + 0.08;
   const nozzles = (cfg.nozzles || (size.x < 1.1 ? [[0, y, z]] : [[-size.x * 0.24, y, z], [size.x * 0.24, y, z]])).map((n) => new Vector3(...n));
 
-  let mixer = null;
-  if ((cfg.pedal || cfg.flow) && clips.length) {
-    mixer = new AnimationMixer(scene);
-    mixer.clipAction(clips[0]).play();
-  }
-  return { root, cfg, failed, wheels, steers, sirens, morphs, lods, far: false, leanBody, mixer, duration: clips[0]?.duration || 1, turn: 0, contacts, nozzles, size };
+  return { root, cfg, failed, rig: failed ? null : rig(scene, clips, cfg), wheels, steers, sirens, lods, far: false, leanBody, contacts, nozzles, size, hover };
 }
 
 /** w=タイヤ跡の幅、r=タイヤの半径 */
@@ -141,24 +169,24 @@ function contact(x, z, w, r = 0) { return Object.assign(new Vector3(x, 0, z), { 
 
 const spin = new Quaternion(), LATERAL = new Vector3(1, 0, 0);
 /** タイヤ、前輪、サイレンなどを動かす。steer はプラスが右、ratio は最高速に対する速さ(0〜1) */
-/** rev は、止まったまま後輪だけが空転する角度 */
-export function animateCar(car, distance, steer, time = 0, ratio = 0, rev = 0) {
+/**
+ * rev は、止まったまま後輪だけが空転する角度。
+ * 体の動きのために dt と、空中か、ドリフトの向き、地面からの高さ、見える距離か(live)、進む向き(景色が動かない画面だけ)も受け取る
+ */
+export function animateCar(car, distance, steer, time = 0, ratio = 0, rev = 0, { dt = 0, air = false, drift = 0, height = 0, live = true, heading } = {}) {
   for (const w of car.wheels) {
     w.angle = ((w.angle || 0) + distance / w.radius + (w.rear ? rev : 0)) % (Math.PI * 2);
     w.node.quaternion.copy(w.base).multiply(spin.setFromAxisAngle(w.axis, w.angle));
   }
   for (const s of car.steers) s.node.quaternion.copy(s.base).multiply(spin.setFromAxisAngle(s.axis, -steer * CONFIG.maxSteerAngle * s.sign));
   for (const s of car.sirens) s.mat.emissiveIntensity = ((time * 4) % 2 < 1) === s.first ? 2.6 : 0.25;
-  for (const m of car.morphs) {
-    if (m.kind === 'steer') { const a = -steer * CONFIG.maxSteerAngle; m.w[m.sin] = Math.sin(a); m.w[m.cos] = 1 - Math.cos(a); }     // 手がハンドルから離れないように、腕を合わせる
-    else { const a = time * (m.kind === 'puff' ? 5 : 4); m.w[m.sin] = Math.sin(a); m.w[m.cos] = Math.cos(a); }                       // じゅうたんの波、雲のもくもく
-  }
   if (car.leanBody) car.leanBody.node.quaternion.copy(car.leanBody.base).multiply(spin.setFromAxisAngle(LATERAL, ratio * car.cfg.forwardLean));
-  if (car.mixer && car.cfg.flow) car.mixer.setTime(time % car.duration);
-  else if (car.mixer) {
-    const r = car.wheels[0]?.radius || 0.3;
-    car.turn = (((car.turn + ((distance / r + rev) / (Math.PI * 2)) * car.cfg.pedal) % 1) + 1) % 1;
-    car.mixer.setTime(car.turn * car.duration);
+  if (car.rig) {
+    const { motion, rider } = car.rig, r = motion.main?.r || 0;
+    if (dt <= 0) return;
+    motion.update(dt, { velocity: (distance + rev * r) / dt, speed: ratio, height, heading });
+    car.rig.wait += dt;
+    if (live && (!car.far || car.rig.wait > 0.045)) { rider.update(car.rig.wait, { steer, speed: ratio, air, drift }); car.rig.wait = 0; }       // 遠い車の体は、3コマに1回だけ動かす
   }
 }
 

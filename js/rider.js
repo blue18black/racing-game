@@ -1,0 +1,307 @@
+// 乗り手を動かす部品。three.js 用。使い方は README.md の「乗り手の動き」
+//   const rider = new Rider(gltf.scene);
+//   毎フレーム: rider.update(dt, { steer: -1〜1(+が右), speed: 0〜1, air: ジャンプ中か });
+//   動き: trick() throwFront(手の位置=>{}) throwBack(手の位置=>{}) cheer() hit() lookBack() glare(1|-1) boost() win() lose() reset()
+//   const motion = new Motion(gltf.scene, gltf.animations);  車輪・足・羽・煙などをまとめて動かす
+import * as THREE from 'three';
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), M = () => new THREE.Matrix4();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), back = t => { const c = 1.9, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
+const N = ['hips', 'spine', 'chest', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+const WHITE = new THREE.Color(1, 1, 1), UP = V(0, 1, 0), S01 = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 足運び。st=地面につく割合, F/B=前と後ろへの歩幅, kick=かかとの上がり, knee=ひざを上げた時の足の高さ, bob=はずみ, lean=前傾, cad=速さ
+// クロールの手の通り道: [位相, 外, 上, 前](腕の長さが1、肩から)。入水→伸び→水をつかむ→かく→ももまで押す→ひじを高く上げて戻す
+const CRAWL = [[0, .40, -.04, .90], [.16, .36, -.16, .93], [.27, .34, -.46, .74], [.37, .20, -.72, .28], [.46, .22, -.66, -.24], [.54, .30, -.34, -.72], [.60, .40, -.02, -.82], [.69, .62, .16, -.52], [.79, .74, .22, -.02], [.89, .62, .20, .52], [1, .40, -.04, .90]];
+const crawlAt = t => { t = ((t % 1) + 1) % 1; let i = 0; while (i < CRAWL.length - 2 && CRAWL[i + 1][0] <= t) i++; const n = CRAWL.length - 1, g = j => { const q = ((j % n) + n) % n; return [CRAWL[q][0] + Math.floor(j / n), CRAWL[q]]; }, [t1, b] = g(i), [t2, c] = g(i + 1), [t0, a] = g(i - 1), [t3, d] = g(i + 2), h = t2 - t1, u = (t - t1) / h, u2 = u * u, u3 = u2 * u; return [1, 2, 3].map(k => { const m1 = (c[k] - a[k]) / (t2 - t0) * h, m2 = (d[k] - b[k]) / (t3 - t1) * h; return (2 * u3 - 3 * u2 + 1) * b[k] + (u3 - 2 * u2 + u) * m1 + (3 * u2 - 2 * u3) * c[k] + (u3 - u2) * m2; }); };
+const MOTION = new WeakMap(); // root → Motion。泳ぐ手の波紋や、ドラゴンの声に使う
+const GAIT = {
+  run: { st: .30, F: .20, B: .34, kick: .34, knee: .20, bob: .060, up: .034, lean: .17, cad: 17.5, arm: 1 },
+  walk: { st: .44, F: .20, B: .29, kick: .20, knee: .11, bob: .030, up: .008, lean: .07, cad: 14, arm: 1 },
+  sweep: { st: .46, F: .18, B: .25, kick: .17, knee: .10, bob: .028, up: .006, lean: .05, cad: 13, arm: 1 },
+};
+// 位相 a(ラジアン)での足の [前後, 高さ, つま先の下がり]
+const foot = (g, a) => {
+  const t = ((a / (Math.PI * 2)) % 1 + 1) % 1; if (t < g.st) { const u = t / g.st; return [g.F - (g.F + g.B) * u, 0, u < .2 ? -.22 * (1 - u / .2) : .75 * S01(.50, 1, u)]; }
+  const u = (t - g.st) / (1 - g.st), e = u * u * (3 - 2 * u); // けった足は、かかとから上がり、ひざを前へ高く運んで下ろす
+  return [-g.B - .05 * Math.sin(Math.min(1, u * 2.4) * Math.PI) + (g.F + g.B) * (.35 * u + .65 * e) + .07 * Math.sin(u * Math.PI) * u, g.kick * Math.sin(Math.min(1, u * 1.35) * Math.PI) ** .9 * (1 - .35 * u) + g.knee * Math.sin(S01(.25, 1, u) * Math.PI), (.75 + .75 * Math.sin(Math.min(1, u * 2.2) * Math.PI)) * (1 - S01(.30, .75, u)) - .22 * S01(.8, 1, u)];
+};
+
+// ポーズ。手は肩から見た方向(外, 上, 前)で、1 が腕を伸ばした長さ。省略した手はハンドルを握ったまま
+// chest / head は [前へ倒す, 左へ向く, 右へ傾く](ラジアン)
+const POSES = {
+  rest: {},
+  banzai: { L: [.42, .88, .12], R: [.42, .88, .12], hip: [0, .10, 0], chest: [-.16, 0, 0], head: [-.30, 0, 0], wave: 1 },
+  punch: { R: [.16, .97, .16], hip: [.02, .09, 0], chest: [-.10, .22, .13], head: [-.26, -.10, .08], wave: .6 },
+  wave: { L: [.55, .80, .05], hip: [-.02, .08, 0], chest: [-.08, -.18, -.12], head: [-.14, .22, -.12], wave: 2 },
+  star: { L: [.94, .32, .02], R: [.94, .32, .02], fL: [.15, .10, 0], fR: [-.15, .10, 0], hip: [0, .10, 0], chest: [-.10, 0, 0], head: [-.22, 0, 0], wave: .6 },
+  kick: { L: [.40, .88, .10], fR: [-.26, .12, .02], hip: [.03, .11, 0], chest: [-.06, .10, -.16], head: [-.16, 0, .12], wave: .8 },
+  layback: { R: [.55, .62, -.42], hip: [0, .07, -.05], chest: [-.42, -.16, .06], head: [.10, .1, 0], wave: .5 },
+  cheerIn: { L: [.46, .36, .62], R: [.46, .36, .62], hip: [0, .03, 0], chest: [-.05, 0, 0], head: [-.16, 0, 0], wave: 2 },
+  fistIn: { R: [.34, .42, .66], hip: [0, .03, 0], chest: [-.04, .16, .06], head: [-.12, -.12, .08], wave: 2 },
+  fistRace: { R: [.02, .66, .55], chest: [0, .06, .03], head: [-.14, -.08, .10], wave: 1.5 },
+  // 投げる: 振りかぶる → 振り抜く
+  // 前: 腕を後ろへ大きく引き、体ごと前へ投げ下ろす
+  windF: { R: [.46, .56, -.62], L: [.16, .22, .80], hip: [0, .05, -.04], chest: [-.26, -.50, .10], head: [-.02, .38, 0] },
+  thrF: { R: [-.06, .16, .98], hip: [0, .06, .05], chest: [.40, .46, -.08], head: [-.26, -.34, 0] },
+  endF: { R: [-.30, -.34, .70], hip: [0, .02, .03], chest: [.34, .40, -.06], head: [-.24, -.30, 0] },
+  // 後ろ: 前を向いたまま胸の前にかかえ、振り返って肩ごしに後ろへ放る
+  windB: { R: [-.34, .06, .56], hip: [0, -.01, 0], chest: [.20, .40, -.06], head: [.10, -.10, 0] },
+  thrB: { R: [.44, .52, -.80], hip: [0, .06, -.02], chest: [-.20, -.62, .14], head: [-.04, -1.00, .08] },
+  endB: { R: [.62, .06, -.70], hip: [0, .03, 0], chest: [-.10, -.60, .10], head: [.04, -1.05, .06] },
+  windSF: { L: [.30, .62, .50], hip: [0, .03, 0], chest: [-.04, -.30, .10], head: [0, .10, 0] }, thrSF: { L: [.97, .16, .06], hip: [0, .02, 0], chest: [.04, .12, -.14], head: [0, .25, -.05] },
+  windSB: { R: [.30, .62, .50], hip: [0, .03, 0], chest: [-.04, .30, -.10], head: [0, -.30, 0] }, thrSB: { R: [.97, .16, .06], hip: [0, .02, 0], chest: [.04, -.12, .14], head: [0, -.60, .05] },
+  windIn: { R: [.36, .40, .20], chest: [-.06, -.12, .04], head: [0, 0, 0] },
+  thrIn: { R: [.16, .22, .80], chest: [.10, .14, 0], head: [-.06, 0, 0] },
+  windInB: { R: [-.10, .10, .50], chest: [.06, .12, 0], head: [.06, 0, 0] },
+  thrInB: { R: [.74, .42, .10], chest: [-.04, -.30, .06], head: [0, -.80, .04] },
+  windRace: { R: [.05, .55, .35] }, thrRace: { R: [.0, .35, .72], head: [-.05, 0, 0] },
+  windRaceB: { R: [.0, .18, .62], head: [.08, 0, 0] }, thrRaceB: { R: [.10, .86, -.30], head: [-.06, -.40, .10] },
+  // 当てて喜ぶ: 引く → 突き上げる
+  pumpA: { R: [.40, .10, .52], hip: [0, .0, 0], chest: [.12, -.10, .04], head: [.10, 0, 0] },
+  pumpB: { R: [.16, .97, .20], hip: [0, .10, 0], chest: [-.12, .24, .10], head: [-.28, -.08, .06] },
+  pumpInA: { R: [.36, .06, .60], chest: [.06, 0, 0], head: [.12, 0, 0] },
+  pumpRaceA: { R: [.02, .25, .62], head: [.10, 0, 0] },
+  nod: { head: [.24, 0, 0], chest: [.03, 0, 0] },
+  backR: { chest: [.02, -.50, 0], head: [0, -.95, .04] }, backL: { chest: [.02, .50, 0], head: [0, .95, -.04] },
+  glareR: { chest: [.05, -.12, .03], head: [.13, -.92, .06] }, glareL: { chest: [.05, .12, -.03], head: [.13, .92, -.06] },
+  boost: { hip: [0, .01, -.03], chest: [-.20, 0, 0], head: [.06, 0, 0] },
+  lose: { hip: [0, -.02, 0], chest: [.30, 0, 0], head: [.52, 0, 0] },
+  hitA: { L: [.70, .70, .15], R: [.80, .20, .30], fL: [.10, .06, 0], hip: [0, .06, 0], chest: [-.22, .2, .18], head: [.22, -.2, .30], wave: 3 },
+  hitB: { L: [.80, .20, .30], R: [.70, .70, .15], fR: [-.10, .06, 0], hip: [0, .06, 0], chest: [-.22, -.2, -.18], head: [.22, .2, -.30], wave: 3 },
+};
+// 乗り物の種類ごとの、体の傾きと使うポーズ
+const OUT = { win: ['banzai', 'pumpA', 'pumpB', 'pumpA'], cheer: [['pumpA', 'pumpB', 'pumpA', 'pumpB'], ['banzai', 'pumpA', 'banzai'], ['star', 'pumpA', 'pumpB']], front: ['windF', 'thrF', 'endF'], back: ['windB', 'thrB', 'endB'] };
+const IN = { win: ['cheerIn', 'pumpInA', 'fistIn', 'pumpInA'], cheer: [['pumpInA', 'fistIn', 'pumpInA', 'fistIn'], ['cheerIn', 'nod', 'cheerIn']], front: ['windIn', 'thrIn'], back: ['windInB', 'thrInB'] };
+const KIND = {
+  ride: { roll: .24, shift: .040, yaw: .12, head: .17, look: .42, tricks: ['banzai', 'punch', 'kick', 'star', 'layback'], ...OUT },
+  stand: { roll: .30, shift: .075, yaw: .12, head: .15, look: .36, tricks: ['banzai', 'star', 'punch', 'wave'], ...OUT },
+  sit: { roll: .34, shift: 0, yaw: .10, head: .18, look: .32, tricks: ['banzai', 'punch', 'star', 'wave'], ...OUT },
+  cab: { roll: .24, shift: .012, yaw: .06, head: .24, look: .32, tricks: ['cheerIn', 'fistIn'], ...IN },
+  race: { roll: .035, shift: 0, yaw: .02, head: .20, look: .22, tricks: ['fistRace'], win: ['fistRace', 'pumpRaceA'], cheer: [['pumpRaceA', 'fistRace', 'pumpRaceA', 'fistRace']], front: ['windRace', 'thrRace'], back: ['windRaceB', 'thrRaceB'] },
+  run: { roll: .22, shift: .05, yaw: .12, head: .16, look: .42, tricks: ['banzai', 'star', 'punch', 'wave'], ...OUT },
+  swim: { roll: .30, shift: .05, yaw: .10, head: .10, look: .40, tricks: ['banzai', 'punch', 'star', 'wave'], ...OUT },
+  mech: { roll: .11, shift: .02, yaw: .10, head: .06, look: .30, tricks: ['banzai', 'punch', 'star'], ...OUT },
+};
+const Z3 = () => [0, 0, 0], mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), blank = () => ({ L: null, R: null, wL: 0, wR: 0, hip: Z3(), chest: Z3(), head: Z3(), fL: Z3(), fR: Z3(), wave: 0 });
+class Spring { constructor(k, c) { this.k = k; this.c = c; this.x = 0; this.v = 0; } to(t, dt) { for (let n = Math.max(1, Math.ceil(dt / .008)), h = dt / n; n--;) { this.v += ((t - this.x) * this.k - this.v * this.c) * h; this.x += this.v * h; } return this.x; } }
+
+export class Rider {
+  constructor(root, only = null) {
+    this.root = root; this.ok = false; let node = only; const all = []; if (!only) { root.traverse(o => { if (o.userData?.rider) all.push(o); }); node = all.find(o => o.name === 'driver') ?? all[0]; }
+    this.mates = all.filter(o => o !== node).map(o => new Rider(root, o)).filter(m => m.ok); if (!node) return; this.node = node; const cfg = node.userData.rider; this.kind = KIND[cfg.kind] ? cfg.kind : 'stand'; this.K = KIND[this.kind]; this.hands = cfg.hands; this.lock = !!cfg.lock;
+    root.updateMatrixWorld(true); this.b = {}; this.p = {};
+    node.traverse(o => { const m = /^rig_([a-zA-Z]+)/.exec(o.name); if (m && N.includes(m[1])) this.b[m[1]] ??= o; }); this.gait = cfg.gait ?? null; this.mouth = []; node.traverse(o => { const d = o.morphTargetDictionary; if (d && 'mouth_close' in d) this.mouth.push([o.morphTargetInfluences, d.mouth_close]); }); this.mo = 0; this.ph = 0; this.gw = 0; this.sw = 0;
+    if (!this.b.hips) return;
+    const inv = node.matrixWorld.clone().invert(); for (const n in this.b) this.p[n] = V().setFromMatrixPosition(this.b[n].matrixWorld).applyMatrix4(inv);
+    this.legs = !!this.b.thighL; this.u = (this.p.armL.distanceTo(this.p.foreL) + this.p.foreL.distanceTo(this.p.handL)) / .36; this.u = Math.min(this.u, 1.2);
+    // 乗り物の向きから見た乗り手の向き(スケボーは横向き)
+    this.dq = Q().setFromRotationMatrix(M().extractRotation(this._rel(node))); this.dqi = this.dq.clone().invert();
+    this.side = Math.abs(this.dq.y) > .5; if (this.side) this.K = { ...this.K, front: ['windSF', 'thrSF'], back: ['windSB', 'thrSB'] };
+    this.nd0 = this._rel(node); this.link = {}; // 手足が付いていく部品
+    for (const [k, n] of Object.entries(this.hands === 'bar' ? { L: 'steer_F', R: 'steer_F' } : cfg.hold ?? {})) { const o = root.getObjectByName(n); if (o) this.link[k] = { o, i: this._rel(o).invert(), p: o.position.clone(), q: o.quaternion.clone() }; }
+    this.push = []; if (this.gait === 'sweep') root.traverse(o => { const d = o.morphTargetDictionary; if (d && 'push' in d) this.push.push([o.morphTargetInfluences, d.push]); });
+    this.s = { roll: new Spring(95, 7.5), head: new Spring(70, 5), pitch: new Spring(80, 7), look: new Spring(60, 11), drop: new Spring(150, 11), arm: new Spring(60, 5) };
+    this.t = Math.random() * 9; this.speed = 0; this.air = false; this.cur = blank(); this.from = blank(); this.q = []; this.pt = 0; this.busy = false; this.last = ''; this.look = new Spring(60, 11); this.R = {}; this.W = {}; for (const n of N) { this.R[n] = Q(); this.W[n] = V(); } this.ok = true; this.update(0);
+  }
+  _rel(o) { return this.root.matrixWorld.clone().invert().multiply(o.matrixWorld); }
+  _mates(f, on = true) { if (on) for (const m of this.mates) f(m); }
+  // 右手に道具を持つ人(掃除機)は、片手のポーズを左手でする
+  _side(p) { if (this.gait !== 'sweep' || !p.R) return p; if (p.L) return { ...p, R: undefined, hip: p.hip?.map(v => v * .5), chest: p.chest?.map(v => v * .6) }; // 右手は決して離さない
+    const m = a => a && [a[0] * .7, -a[1] * .45, -a[2] * .45], h = a => a && [-a[0], a[1], a[2]]; return { ...p, R: undefined, L: p.R, fL: h(p.fR), fR: h(p.fL), hip: h(p.hip), chest: m(p.chest), head: m(p.head) }; }
+  // steps: [[ポーズ名, 移る秒数, 保つ秒数, 終わりに呼ぶ関数]]
+  _go(steps, loop = false, trick = false) { if (!this.ok) return; this.q = steps.map(([n, a = .15, h = .1, f]) => ({ p: this._side(POSES[n] ?? {}), o: POSES[n], a, h, f })); this.loop = loop ? this.q.slice() : null; this.trk = trick; this.busy = true; this._next(); }
+  _next() { const c = this.cur; this.from = { ...c, L: c.L && [...c.L], R: c.R && [...c.R] }; this.pt = 0; if (!this.q.length) { if (this.loop) this.q = this.loop.slice(); else { this.step = { p: {}, a: .24, h: 0, end: true }; return; } } this.step = this.q.shift(); }
+  // ジャンプアクション。name を省くと毎回ちがうポーズ。空中(air: true)の間は続き、着地で戻る
+  trick(name, hold = .5) { if (!this.ok) return ''; if (!name) { const l = this.K.tricks.filter(n => n !== this.last || this.K.tricks.length < 2); name = l[Math.floor(Math.random() * l.length)]; } this.last = name; this._go([[name, .16, hold]], false, true); MOTION.get(this.root)?.roar(1.1); this._mates(m => m.trick(null, hold)); return name; }
+  // アイテムを投げる。dir: 'front' か 'back'。手を離す瞬間に onRelease(手の位置) を呼ぶ
+  throwItem(dir = 'front', onRelease) { if (!this.ok) { onRelease?.(V()); return; } const [a, b, c] = this.K[dir] ?? this.K.front, B = dir === 'back'; this._go([[a, B ? .16 : .17, .03], [b, B ? .13 : .085, c ? .03 : .18], ...(c ? [[c, .12, B ? .22 : .10]] : [])]); this._mates(m => m.lookBack(1, .5), B); this.rel = onRelease ? { p: POSES[b], f: onRelease } : null; }
+  throwFront(onRelease) { this.throwItem('front', onRelease); }
+  throwBack(onRelease) { this.throwItem('back', onRelease); }
+  // 投げたアイテムが相手に当たった
+  cheer() { if (!this.ok) return; MOTION.get(this.root)?.roar(1); const l = this.K.cheer, s = l[Math.floor(Math.random() * l.length)]; this._go(s.map((n, i) => [n, i % 2 ? .11 : .15, i % 2 ? .16 : .06])); this._mates(m => m.cheer()); }
+  // 攻撃を受けた。sec 秒もがく
+  hit(sec = 1) { const n = Math.max(2, Math.round(sec / .24)); this._go([...Array(n)].map((_, i) => [i % 2 ? 'hitB' : 'hitA', .14, .10])); this._mates(m => m.hit(sec)); }
+  // 後ろを見る。side: 1=右から, -1=左から
+  lookBack(side = 1, sec = .9) { if (this.side) side = 1; this._go([[side > 0 ? 'backR' : 'backL', .20, sec]]); }
+  // 追い抜いた相手を横目で見る。side: 1=相手が右, -1=左
+  glare(side = 1, sec = 1.1) { if (this.side) { this._go([[side > 0 ? 'nod' : 'backR', .28, sec]]); return; } this._go([[side > 0 ? 'glareR' : 'glareL', .28, sec]]); }
+  boost(sec = .5) { this._go([['boost', .10, sec]]); this._mates(m => m.boost(sec)); }
+  win() { this._go(this.ok ? this.K.win.map(n => [n, .16, .22]) : [], true); this._mates(m => m.win()); } lose() { this._go([['lose', .5, 1e9]]); this._mates(m => m.lose()); }
+  reset() { if (this.busy) { this.q = []; this.loop = null; this._next(); } this._mates(m => m.reset()); }
+  handPosition(target = V(), side = 'R') { const b = this.b?.['hand' + side]; return b ? b.getWorldPosition(target) : this.root.getWorldPosition(target); }
+  update(dt, { steer = 0, speed = 0, air = false, drift = 0 } = {}) {
+    for (const m of this.mates) m.update(dt, { steer, speed, air, drift }); if (!this.ok) return; dt = Math.min(dt, .1); this.t += dt; const { K, s, p, R, W, u, t } = this, D = dt > 0 ? dt : 1e-3;
+    const acc = clamp((speed - this.speed) / D, -3, 3); this.speed = speed;
+    if (air && !this.air) s.drop.v += .9; if (!air && this.air) { s.drop.v -= 2.6; if (this.trk && this.busy && !this.step?.end) this.reset(); } this.air = air;
+    // ポーズからポーズへなめらかに移る
+    const cur = this.cur; let done = null; if (this.busy) {
+      const st = this.step, P = st.p, F = this.from; this.pt += dt; const k = clamp(this.pt / st.a, 0, 1), e = st.end || st.a > .19 ? ease(k) : back(k), z = Z3();
+      for (const n of ['hip', 'chest', 'head', 'fL', 'fR']) cur[n] = mix(F[n], P[n] ?? z, e); cur.wave = F.wave + ((P.wave ?? 0) - F.wave) * k;
+      for (const S of ['L', 'R']) { const a = F[S] ?? P[S], b = P[S] ?? F[S]; cur[S] = a ? mix(a, b, e) : null; const wa = F['w' + S], wb = P[S] ? 1 : 0; cur['w' + S] = clamp(wa + (wb - wa) * (wb > wa ? e : ease(k)), 0, 1.1); }
+      if (this.rel && this.rel.p === st.o && k >= .7) { done = this.rel.f; this.rel = null; }
+      if (k >= 1 && this.pt >= st.a + (this.trk && air ? 1e9 : st.h)) { if (st.end) { this.busy = false; this.trk = false; this.cur = blank(); } else this._next(); }
+    }
+    const P = this.cur, wc = 1, w = 1, wob = Math.sin(t * 13) * P.wave, lat = clamp(clamp(steer, -1, 1) * (.25 + .75 * clamp(speed, 0, 1)) + clamp(drift, -1, 1) * .55, -1.45, 1.45), loop = this.loop ? Math.abs(Math.sin(t * 7)) * .05 : 0;
+    const roll = s.roll.to(lat * K.roll, dt), hr = s.head.to(lat * K.head, dt) + (s.roll.x - lat * K.roll) * -.5, pit = s.pitch.to(clamp(-acc * .10, -.12, .16), dt), look = s.look.to(-lat * K.look, dt), drop = clamp(s.drop.to(0, dt), -.09, .10);
+    const run = clamp(speed, 0, 1), bob = Math.sin(t * 9.5) * .004 * run + Math.sin(t * 2.2) * .0025, pc = P.chest, ph = P.head, hp = P.hip, twist = this.kind === 'race' ? .3 : 1;
+    // 乗り物の向きで決めた回転を、乗り手の向きに直す。+roll で右へ傾く
+    const turn = (x, y, z) => { const q = Q().setFromEuler(new THREE.Euler(x, y, z, 'YXZ')); return this.dqi.clone().multiply(q).multiply(this.dq); }, own = (x, y, z) => Q().setFromEuler(new THREE.Euler(x * wc, y * wc, z * wc, 'YXZ'));
+    const move = (x, y, z) => V(x, y, z).multiplyScalar(u).applyQuaternion(this.dqi);
+    // 空を飛ぶ人: 進むほど体を前へ倒し、足を後ろへ流す
+    let tip = 0; if (this.gait === 'fly') { this.fly = (this.fly ?? 0) + ((this.busy && !this.trk ? .55 : 1) * run - (this.fly ?? 0)) * Math.min(1, dt * 4); tip = .95 * this.fly; const n = this.node, h = p.hips; this.p0 ??= n.position.clone(); n.quaternion.setFromAxisAngle(V(1, 0, 0), tip); n.position.copy(this.p0).add(h).sub(h.clone().applyQuaternion(n.quaternion)); }
+    const bob2 = V(); // 走る・歩く・泳ぐ: ph が足運びの位相。止まると立ち止まり、空中では大またのまま
+    const G = this.gait, tumble = this.busy && (this.step?.o === POSES.hitA || this.step?.o === POSES.hitB); this.gw += ((G === 'swim' ? .35 + .65 * run : Math.min(1, run * 1.6)) * (tumble ? .25 : 1) - this.gw) * Math.min(1, dt * 7);
+    const step = G && G !== 'swim' && G !== 'fly', gw = step || G === 'swim' ? this.gw : 0, GP = GAIT[G], cad = GP?.cad ?? { stilt: 8.5, swim: 6.6 }[G] ?? 0; this.ph += dt * cad * (air ? .3 : G === 'swim' ? .45 + .55 * run : .55 + .45 * run); const h0 = this.ph, cph = Math.cos(h0), sph = Math.sin(h0), SA = { run: .30, walk: .23, sweep: .20, stilt: .24 }[G] ?? 0, SL = { run: .21, walk: .13, sweep: .11, stilt: .12 }[G] ?? 0;
+    if (G === 'swim') { bob2.y = .010 * Math.sin(h0 * 2); bob2.z = .025 * Math.sin(h0 * 2 + 1); this.up = (this.up ?? 0) + ((this.busy && !this.step?.end ? 1 : 0) - (this.up ?? 0)) * Math.min(1, dt * 9); } else if (GP) { const q = (h0 / (Math.PI * 2) - GP.st / 2) * Math.PI * 4; bob2.y = gw * (GP.up - GP.bob * Math.cos(q)) * (air ? .3 : 1); bob2.z = gw * GP.lean * .10; } else if (step) bob2.y = gw * (.026 * Math.cos(2 * h0) - .022) * (air ? .2 : 1);
+    if (G === 'sweep') { const w = this.link.R; this.sw += dt * 5.2 * (.5 + .5 * run); const z = (Math.sin(this.sw) * .075 + .035) * (.35 + .65 * gw); if (w) w.o.position.z = w.p.z + z * u; for (const [f, i] of this.push) f[i] = z * u; }
+    if (G === 'stilt') for (const [k, S] of [[1, 'fL'], [-1, 'fR']]) { const w = this.link[S]; if (!w) continue; const a = h0 + (k > 0 ? 0 : Math.PI), len = w.o.userData.len ?? 1; w.o.position.y = w.p.y + (Math.max(0, Math.sin(a)) * SL * gw + (air ? .05 : 0)) * u; w.o.rotation.x = Math.asin(clamp(SA * 1.25 * gw * u * Math.cos(a) / len, -.6, .6)); }
+    // 腰
+    const free = !this.lock, legs = this.legs || this.kind === 'sit' || this.kind === 'mech', lift = (hp[1] * w + loop + drop + bob) * u * (this.kind === 'mech' ? .5 : this.kind === 'race' ? .1 : 1);
+    W.hips.copy(p.hips); if (free && legs) { W.hips.add(move(-roll / (K.roll || 1) * K.shift, 0, 0)); W.hips.y += this.kind === 'ride' || this.kind === 'cab' ? Math.max(lift, -.012 * u) : lift; W.hips.x += hp[0] * w * u; W.hips.z += hp[2] * w * u; } W.hips.addScaledVector(bob2, u);
+    R.hips.copy(free ? turn(pit * .2, look * .10, roll * (this.kind === 'sit' ? .15 : .28)) : Q()); if (step) R.hips.multiply(own(0, .16 * cph * gw, -.05 * sph * gw)); const cy = h0 / (Math.PI * 2), upx = G === 'swim' ? this.up : 0, sr = G === 'swim' ? .66 * Math.cos((cy - .78) * Math.PI * 2) * gw * (1 - .8 * upx) : 0; // 腕を戻す側の肩が水から上がる
+    let br = 0; if (G === 'swim') { const m = Math.round((cy - .24) * 2), d = Math.abs(cy - .24 - m / 2); if (m % 4 === 0) br = -(1 - S01(.10, .215, d)) * (1 - upx) * gw; } // 息つぎはいつも右側。4かきに1回
+    this.breath = br; if (this.mouth.length) { const w = Math.max(S01(.30, .72, Math.abs(br)), upx * .75); this.mo += (w - this.mo) * Math.min(1, dt * 22); for (const [f, i] of this.mouth) f[i] = 1 - this.mo; } const wm = G === 'swim' ? MOTION.get(this.root) : null; if (wm) wm.exhale = gw * (1 - Math.min(1, Math.abs(br) * 1.5)) * (1 - upx); if (sr) R.hips.multiply(own(0, 0, sr * .60));
+    const tw = .10 * Math.sin(t * 1.7) * run * .25;
+    const joint = (n, par) => W[n].copy(p[n]).sub(p[par]).applyQuaternion(R[par]).add(W[par]);
+    joint('spine', 'hips'); R.spine.copy(turn(pit * .45, look * .2, roll * .62)).multiply(own(pc[0] * .5, pc[1] * .5, pc[2] * .5 + sr * .85));
+    joint('chest', 'spine'); R.chest.copy(turn(pit * .8, look * .3 + tw, roll)).multiply(own(pc[0] - upx * .42 + (GP ? (GP.lean * .6 + .03 * Math.sin(2 * h0)) * gw : step ? .06 * gw : 0), pc[1] - (step ? .12 * cph * gw * (this.hands === 'free' ? 1 : .35) : 0), pc[2] + wob * .02 + sr));
+    // 頭: 体の傾きを少し打ち消しながら、曲がる先を見る。少し遅れて揺れる
+    joint('head', 'chest'); R.head.copy(turn(pit * 1.1 - drop * 1.6 + bob * 2, look, roll * .35 + hr)).multiply(own(pc[0] * .5 + ph[0], pc[1] * .5 + ph[1], pc[2] * .4 + ph[2] + wob * .05)); if (G === 'swim') R.head.multiply(own(-.22 - 1.05 * upx - .12 * Math.abs(br), 0, sr * .10 + br * 1.50)); if (tip) R.head.multiply(own(-tip * .80, 0, 0));
+    // 腕
+    const links = {}; let any = false; for (const S in this.link) { if (!any) { this.root.updateMatrixWorld(true); any = this._rel(this.node).invert(); } const l = this.link[S]; links[S] = any.clone().multiply(this._rel(l.o)).multiply(l.i).multiply(this.nd0); }
+    const fl = s.arm.to(lat, dt);
+    for (const [k, S] of [[1, 'L'], [-1, 'R']]) {
+      const A = 'arm' + S, F = 'fore' + S, H = 'hand' + S; joint(A, 'chest'); const l1 = p[A].distanceTo(p[F]), l2 = p[F].distanceTo(p[H]), T = V(), rq = Q(), bar = links[S]; let crawl = null, own2 = false;
+      if (bar) { T.copy(p[H]).applyMatrix4(bar); rq.setFromRotationMatrix(M().extractRotation(bar)); }
+      else if (this.hands === 'free') { T.copy(p[H]).sub(p.chest).applyQuaternion(R.chest).add(W.chest); const sw = (Math.sin(t * 2.6 + k) * .018 * (.4 + run) + drop * -1.2) * u; T.add(V(0, sw, 0)).add(move(0, k * (this.dq.y ? 1 : 1) * fl * .10 * (this.kind === 'mech' ? .6 : 1), 0)); rq.copy(R.chest); }
+      else { T.copy(p[H]); if (this.kind === 'sit') T.add(V(0, W.hips.y - p.hips.y, 0)); }
+      const g = P[S], pw = P['w' + S]; let rel = 0;
+      if (step && this.hands === 'free') { // 腕を前後に振る(足と逆)
+        const f = clamp(Math.cos(h0 - .30) * k * 1.1, -1, 1), e = Math.abs(f), D3 = f > 0 ? [-.08, -.04, .58] : [.10, -.52, -.16], m0 = [.05, -.44, .33], D2 = V(k * (m0[0] + (D3[0] - m0[0]) * e), m0[1] + (D3[1] - m0[1]) * e, m0[2] + (D3[2] - m0[2]) * e).multiplyScalar(l1 + l2).applyQuaternion(R.chest).add(W[A]); T.lerp(D2, gw); own2 = true; crawl = 'run'; }
+      else if (G === 'swim') { const a = h0 + (k > 0 ? 0 : Math.PI), c = Math.cos(a), sn = Math.sin(a), up = sn < 0; const nw = Math.floor(a / (Math.PI * 2)); if ((this.entry ??= {})[S] !== nw) { if (this.entry[S] !== undefined && !air) MOTION.get(this.root)?.splash(k * .13, .50, 1, true); this.entry[S] = nw; } if (!air && dt > 0) { const w = ((a / (Math.PI * 2)) % 1 + 1) % 1, mt = MOTION.get(this.root); if (w > .59 && w < .93 && Math.random() < dt * (w < .70 ? 130 : 60)) mt?.drop(W[H].x, W[H].y - .01, W[H].z, k * .25 * Math.random(), w < .70 ? .5 + .7 * Math.random() : .05, w < .70 ? -.2 : .7, .75); if (k > 0) for (let n = 0; n < 3; n++) if (Math.random() < dt * 60 * (.3 + .7 * run)) mt?.drop((Math.random() - .5) * .30, .01, -.80 - Math.random() * .12, (Math.random() - .5) * .9, 1.0 + 1.2 * Math.random(), -.4 - .5 * Math.random(), .8); if (k > 0 && Math.random() < dt * 60 * run) mt?.drop((Math.random() - .5) * .34, .02, .44, (Math.random() - .5) * 1.0, .5 + .5 * Math.random(), .5, .55); } // 水の中をかいて、ひじを高く上げて戻す
+        const h = crawlAt(a / (Math.PI * 2)); T.set(k * h[0], h[1], h[2]).multiplyScalar(l1 + l2).add(W[A]); own2 = true; crawl = V(k * .10, .17, .01); }
+      if (g && pw > .001) { const G = V(k * (g[0] + wob * .05), g[1] + wob * .03 * k, g[2]).multiplyScalar((l1 + l2) * .985).applyQuaternion(R.chest).add(W[A]); // 弧を描いて手を上げる
+        const wg = clamp(pw, 0, 1), arc = Math.sin(Math.PI * wg) * .10 * u * (G === 'sweep' && k < 0 ? -.35 : 1), m = pw; T.lerp(G, m); T.x += k * arc; T.z += arc * .6; rel = wg; }
+      const pole = p[F].clone().sub(p[A].clone().lerp(p[H], l1 / (l1 + l2))).applyQuaternion(R.chest);
+      if (crawl === 'run') { const d = T.clone().sub(W[A]).normalize(); crawl = V(k * .16, -d.z, d.y).multiplyScalar(.15); } // ひじは体の横で後ろへ引く
+      if (crawl) pole.lerp(crawl.multiplyScalar(u), G === 'swim' ? 1 : gw); if (g) pole.lerp(V(k * .10, -.03, -.06).multiplyScalar(u), rel * .8);
+      const need = T.distanceTo(W[A]) * 1.004, ext = !own2 && this.hands !== 'free' && need > l1 + l2 ? Math.min(1.6, need / (l1 + l2)) : 1; // 持ち手が遠い時は腕を少し伸ばし、手が離れないようにする
+      this._limb(A, F, H, W[A], T, pole, l1 * ext, l2 * ext, 0);
+      const fr = R[F]; if (own2) rq.slerp(fr, G === 'swim' ? 1 : gw); R[H].copy(rq).slerp(fr, ease(rel));
+    }
+    // 足: 足裏は動かさず、ひざで吸収する
+    if (this.legs) for (const [k, S] of [[1, 'L'], [-1, 'R']]) {
+      const A = 'thigh' + S, F = 'shin' + S, H = 'foot' + S; joint(A, 'hips'); const l1 = p[A].distanceTo(p[F]), l2 = p[F].distanceTo(p[H]), T = p[H].clone(), f = P['f' + S], fw = this.kind === 'mech' || (this.kind === 'stand' && !this.air && !this.trk) ? 0 : 1;
+      const fl2 = links['f' + S]; let fp = 0; if (fl2) T.applyMatrix4(fl2); else if (step) { const a = h0 + (k > 0 ? 0 : Math.PI), c = Math.cos(a), sn = Math.sin(a), up = Math.max(0, sn); if (GP) { const w = foot(GP, a), j = air ? 1.1 : 1; T.z += w[0] * j * gw * u; T.y += (w[1] + (air ? .08 : 0)) * gw * u; fp = w[2] * gw; } else { T.z += (-c * SA * (air ? 1.15 : 1) - .03) * gw * u; T.y += ((up * (1 + .55 * c) * SL) + (air ? .07 : 0)) * gw * u; fp = (1.15 * Math.max(0, Math.sin(a + .75)) * Math.max(0, c) - .30 * up * Math.max(0, -c)) * gw; } } else if (G === 'swim') { const q = Math.sin(h0 * 3 + (k > 0 ? 0 : Math.PI)) * (.35 + .65 * run); T.y += (q * .062 - .012) * u; T.x += (W.hips.x - p.hips.x); fp = Math.cos(h0 * 3 + (k > 0 ? 0 : Math.PI)) * .28; }
+      if (G === 'fly') { const q = Math.sin(t * 2.6 + k * 1.3) * .03; T.z += (-.065 + q) * this.fly * u; T.y += (.01 + q * .5) * this.fly * u; fp = .55 * this.fly; }
+      if (f && fw && this.kind !== 'cab' && !fl2) T.add(V(f[0], f[1], f[2]).multiplyScalar(u * fw)); const pole = p[F].clone().sub(p[A].clone().lerp(p[H], l1 / (l1 + l2))); if (pole.length() < .02 * u) pole.set(0, 0, .05 * u); pole.x += k * roll * k * -.05; if (GP) { const d = T.clone().sub(W[A]).normalize(); pole.lerp(V(k * .05, d.z, -d.y).multiplyScalar(.12 * u), Math.min(1, gw * 1.6)); } // ひざはいつも前へ曲げる
+      this._limb(A, F, H, W[A], T, pole, l1, l2, 1); R[H].copy(own(fp, 0, f[0] * 1.6 * fw)); if (fl2) R[H].premultiply(Q().setFromRotationMatrix(M().extractRotation(fl2)));
+    }
+    this._write(); if (done) { this.root.updateMatrixWorld(true); done(this.handPosition(V(), this.gait === 'sweep' || (this.side && this.step?.o === POSES.thrSF) ? 'L' : 'R')); }
+  }
+  // 2本の骨で目標へ届かせる。sq=1 は伸びきらないよう少し余裕を残す
+  _limb(A, F, H, S, T, pole, l1, l2, sq) {
+    const { p, R, W } = this, d = T.clone().sub(S); let L = d.length(); const max = (l1 + l2) * (sq ? .9995 : .999), min = Math.abs(l1 - l2) * 1.05 + .01; const c = clamp(L, min, max); if (L < 1e-6) d.set(0, -1, 0); else d.multiplyScalar(1 / L); L = c;
+    const a = (l1 * l1 - l2 * l2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), e = pole.clone().addScaledVector(d, -pole.dot(d)); if (e.lengthSq() < 1e-8) e.set(0, 0, 1).addScaledVector(d, -d.z); e.normalize();
+    W[F].copy(S).addScaledVector(d, a).addScaledVector(e, h); W[H].copy(S).addScaledVector(d, L);
+    const n0 = p[F].clone().sub(p[A]).cross(p[H].clone().sub(p[F])); const n1 = W[F].clone().sub(W[A]).cross(W[H].clone().sub(W[F]));
+    const basis = (x, n) => { const X = x.clone().normalize(), Y = n.clone().addScaledVector(X, -n.dot(X)).normalize(); return M().makeBasis(X, Y, X.clone().cross(Y)); };
+    const rot = (x0, x1) => { if (n0.lengthSq() < 1e-10 || n1.lengthSq() < 1e-10) return Q().setFromUnitVectors(x0.clone().normalize(), x1.clone().normalize()); return Q().setFromRotationMatrix(basis(x1, n1).multiply(basis(x0, n0).transpose())); };
+    R[A].copy(rot(p[F].clone().sub(p[A]), W[F].clone().sub(W[A]))); R[F].copy(rot(p[H].clone().sub(p[F]), W[H].clone().sub(W[F])));
+  }
+  _write() {
+    const { R, W, b } = this, par = { spine: 'hips', chest: 'spine', head: 'chest', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR', thighL: 'hips', shinL: 'thighL', footL: 'shinL', thighR: 'hips', shinR: 'thighR', footR: 'shinR' };
+    for (const n of N) { if (!b[n]) continue; const q = par[n]; if (!q) { b[n].position.copy(W[n]); b[n].quaternion.copy(R[n]); continue; } const i = R[q].clone().invert(); b[n].position.copy(W[n]).sub(W[q]).applyQuaternion(i); b[n].quaternion.copy(i).multiply(R[n]); }
+  }
+}
+
+// 乗り物じたいの動き。車輪、ピストン、馬の足、羽、煙、波、サイレンを名前で見つけてまとめて動かす
+//   const motion = new Motion(gltf.scene, gltf.animations);
+//   毎フレーム: motion.update(dt, { velocity: 秒速m, speed: 0〜1 });  rider.update より先に呼ぶ
+const TURN = { pedal: .4, drive: 1 }; // 車輪の回転に合わせるアニメと、その倍率
+export class Motion {
+  constructor(root, animations = []) {
+    this.root = root; MOTION.set(root, this); this.jaw = []; this.rt = 0; this.jt = 2; this.jx = .7; this.wheels = []; this.waves = []; this.spin = []; this.siren = []; this.glow = []; this.t = Math.random() * 9; this.ph = 0; this.turn = 0; this.sync = [];
+    root.traverse(o => {
+      if (/^wheel_/.test(o.name)) this.wheels.push({ o, r: o.userData.radius ?? o.parent.position.y }); if (/^spin_/.test(o.name)) this.spin.push([o, o.userData.rate ?? 3]); if (/^siren_/.test(o.name)) this.siren.push(o); if (o.isMesh && o.material.name === 'flame') this.glow.push(o.material);
+      const d = o.morphTargetDictionary; if (d && 'jaw' in d) this.jaw.push([o.morphTargetInfluences, d.jaw]); if (d) for (const n of ['wave', 'puff']) if (n + '_sin' in d) this.waves.push([o.morphTargetInfluences, d[n + '_sin'], d[n + '_cos'], n]);
+    });
+    this.pool = root.getObjectByName('liquid'); root.traverse(o => { if (o.isMesh && o.material.name === 'liquid') { this.liquid = o.material; o.castShadow = false; } }); this._melt(); this.poolY = this.pool?.position.y ?? 0; // 泳ぐ人の水面は、跳んでも地面に残す
+    this.main = this.wheels.find(w => w.o.userData.main) ?? this.wheels[0]; this.k = root.getObjectByName('wheel_RL') && root.getObjectByName('crank') ? 1 : TURN.pedal;
+    for (const c of animations) { const m = new THREE.AnimationMixer(root), a = m.clipAction(c); a.play(); this.sync.push({ m, c, a, w: 0, turn: c.name === 'drive' ? 1 : c.name === 'pedal' ? this.k : 0 }); } if (this.sync.length) this.update(0, {});
+  }
+  // 水面: 何もない所は透明。手が入るたびに波紋が生まれ、その場に残って後ろへ流れていく
+  _melt() {
+    const m = this.pool; if (!m?.isMesh || !this.liquid || m.name !== 'liquid') return; const N = 14, G = new THREE.PlaneGeometry(2.6, 4.6, 104, 184); G.rotateX(-Math.PI / 2); G.translate(0, 0, -1.15);
+    const U = this.uw = { uR: { value: Array.from({ length: N }, () => new THREE.Vector4(0, 0, 99, 0)) }, uS: { value: 0 }, uT: { value: 0 }, uV: { value: 0 }, uB: { value: 0 }, uG: { value: 1 } }; this.ri = 0; this.near = 0;
+    const F = `uniform vec4 uR[${N}]; uniform float uS, uT, uV, uB, uG; varying vec3 vP; varying mat3 vN3;
+float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1., 0.)), f.x), mix(hs(i + vec2(0., 1.)), hs(i + vec2(1., 1.)), f.x), f.y); }
+// 泡: 手が入った所、バタ足のあと、吐いた息
+float foam(vec2 p){ float a = 0.; for (int i = 0; i < ${N}; i++) { vec4 r = uR[i]; if (r.z > 1.7) continue; float d = length(p - r.xy); a += r.w * 30. * exp(-pow(d / (.07 + .22 * r.z), 2.)) * exp(-r.z * 1.9); }
+  a += smoothstep(-.60, -.84, p.y) * exp(-pow(p.x / (.12 + .07 * max(0., -.7 - p.y)), 2.)) * exp(min(0., p.y + .9) * 1.0) * (.25 + .95 * uV) * uG;
+  a += uG * uB * .75 * exp(-pow(length((p - vec2(0., .36)) / vec2(.24, .13)), 2.)); a += uG * .55 * uV * exp(-pow((abs(p.x) - .17) / .05, 2.)) * smoothstep(.22, .05, p.y) * smoothstep(-.75, -.1, p.y);
+  vec2 q = p + vec2(0., uS); float n = ns(q * 34.) * .55 + ns(q * 83. + uT * .6) * .45; return smoothstep(.36, .62, n * (.30 + .95 * min(a, 1.25))) * min(1., a * 1.6); }
+float wv(vec2 p){ float h = 0.;
+  for (int i = 0; i < ${N}; i++) { vec4 r = uR[i]; if (r.z > 1.7) continue; float d = length(p - r.xy), R = .05 + r.z * .46, q = (d - R) / (.055 + .05 * r.z); h += r.w * exp(-q * q) * cos((d - R) * 42.) * exp(-r.z * 2.1); }
+  float hd = length(p - vec2(0., .24)); h += uG * .030 * exp(-pow((hd - .235) / .055, 2.)) * smoothstep(-.12, .12, p.y - .20) * (.75 + .25 * sin(uT * 7.)) * (.35 + .65 * uV);
+  float bk = .30 - p.y, arm = abs(abs(p.x) - .20 - bk * .24), en = smoothstep(0., .35, bk) * exp(-bk * .85) * uV; h += uG * .017 * en * exp(-pow(arm / (.05 + .05 * bk), 2.)) * sin((p.y + uS) * 17. - abs(p.x) * 13.);
+  float ft = smoothstep(-.55, -.80, p.y) * exp(-pow(p.x / (.13 + .10 * max(0., -.7 - p.y)), 2.)) * exp(min(0., p.y + .8) * 1.1); h += uG * .012 * ft * (.4 + .6 * uV) * sin(p.x * 34. + sin((p.y + uS) * 15.) * 2.) * sin((p.y + uS) * 23. + uT * 3.);
+  return h; }`;
+    const M = this.poolMat = new THREE.MeshStandardMaterial({ color: this.liquid.color.clone(), roughness: .17, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); M.name = 'liquid';
+    M.onBeforeCompile = c => {
+      Object.assign(c.uniforms, U); c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\n' + F).replace('#include <begin_vertex>', 'vec3 transformed = position; vP = position; vN3 = normalMatrix; transformed.y = .006 + max(-.004, wv(position.xz));');
+      c.fragmentShader = c.fragmentShader.replace('#include <common>', '#include <common>\n' + F)
+        .replace('#include <color_fragment>', `vec2 p0 = vP.xz; float w0 = wv(p0); vec2 gd = vec2(wv(p0 + vec2(.006, 0.)) - w0, wv(p0 + vec2(0., .006)) - w0) / .006; float sl = length(gd);
+  float body = 1. - smoothstep(.45, 1., length(vec2(p0.x / .34, (p0.y + .22) / .80))); float a = clamp(max(body * .62 * uG, smoothstep(.02, .30, sl) * .92), 0., .95);
+  a *= smoothstep(1.28, .85, abs(p0.x)) * smoothstep(-3.4, -2.2, p0.y) * smoothstep(1.1, .8, p0.y); diffuseColor.a = a; diffuseColor.rgb *= .56 * (1. + 1.1 * smoothstep(.004, .034, w0) - .25 * smoothstep(0., -.02, w0)); float fo = foam(p0) * smoothstep(1.28, .85, abs(p0.x)) * smoothstep(-3.4, -2.2, p0.y); diffuseColor.rgb = mix(diffuseColor.rgb, min(vec3(1.), diffuseColor.rgb * 1.25 + .42), fo); diffuseColor.a = max(diffuseColor.a, fo * .95);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, .85, fo);')
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vN3 * normalize(vec3(-gd.x * 1.25, 1., -gd.y * 1.25)));');
+    };
+    const w = new THREE.Mesh(G, M); w.name = 'water'; w.receiveShadow = true; w.renderOrder = 1; w.frustumCulled = false; m.visible = false; this.root.add(w); this.pool = w; this.poolY = 0;
+    // しぶきの粒
+    this.root.traverse(o => { if (/^puff_/.test(o.name)) o.visible = false; }); const dm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .08, metalness: 0 }); this.dropMat = dm; this.di = 0; this.drops = Array.from({ length: 420 }, () => ({ p: V(), v: V(), s: 1, on: false })); this.inst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.0068, 1), dm, this.drops.length); this.inst.frustumCulled = false; this.inst.name = 'spray'; w.add(this.inst); w.matrixAutoUpdate = false; this.rel = 0; this.gUp = V(0, 1, 0); this.wasUp = 0;
+  }
+  // 水は進む向き(heading)に固定する。体が回転しても波紋と泡は回らず、曲がった時はその場に残る
+  _anchor(dt, velocity, height, heading) {
+    const R = this.root, w = this.pool; if (!this.uw) return; R.updateWorldMatrix(true, false); const p = V(), q = Q(), s = V(); R.matrixWorld.decompose(p, q, s); const f = V(0, 0, 1).applyQuaternion(q), yaw = Math.atan2(f.x, f.z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)); let h = this.hd ?? heading ?? yaw;
+    if (heading !== undefined) h = heading; else if (this.lp && dt > 0) { const dx = p.x - this.lp.x, dz = p.z - this.lp.z, l = Math.hypot(dx, dz); if (l < 5 && l > .15 * Math.abs(velocity) * dt && l > .02 * dt) h = Math.atan2(dx, dz) + (velocity < 0 ? Math.PI : 0); else if (Math.abs(velocity) < .1 && height < .03) h += wrap(yaw - h) * Math.min(1, dt * 4); }
+    (this.lp ??= V()).copy(p); const dh = wrap(h - (this.hd ?? h)); this.hd = h; this.rel = wrap(yaw - h); this.hg = height;
+    if (dh) { const c = Math.cos(dh), n = Math.sin(dh), t = o => { const x = o.x * c - o.z * n; o.z = o.x * n + o.z * c; o.x = x; }; for (const r of this.uw.uR.value) { const x = r.x * c - r.y * n; r.y = r.x * n + r.y * c; r.x = x; } for (const d of this.drops) { t(d.p); t(d.v); } }
+    if (height < .03) this.gUp.lerp(V(0, 1, 0).applyQuaternion(q), Math.min(1, dt * 10 + (this.set ? 0 : 1))).normalize(); this.set = true;
+    const Y = this.gUp, X = V().crossVectors(Y, V(Math.sin(h), 0, Math.cos(h))).normalize(), Z = V().crossVectors(X, Y); w.matrix.makeBasis(X, Y, Z).scale(s).setPosition(p.addScaledVector(Y, -height)).premultiply(R.matrixWorld.clone().invert()); w.matrixWorldNeedsUpdate = true;
+    // 体が水に触れて前を向いている時だけ、頭の波とバタ足の泡を出す。跳んだ時と着水した時は大きなしぶき
+    const g = (1 - S01(.03, .15, height)) * (1 - S01(.30, 1, Math.abs(this.rel))); this.uw.uG.value += (g - this.uw.uG.value) * Math.min(1, dt * 7); this.contact = g; const big = pw => { for (const z of [.35, 0, -.45]) this._ring(0, z, pw, 30); };
+    if (height > .12 && !this.wasUp) { this.wasUp = 1; big(1.0); } else if (height < .05 && this.wasUp) { this.wasUp = 0; big(1.5); }
+    if (Math.abs(this.rel) > .5 && height < .22) { this.sp = (this.sp ?? 0) + dt; if (this.sp > .10) { this.sp = 0; const a = this.rel; this._ring(Math.sin(a) * .4, Math.cos(a) * .4, .7, 10); this._ring(-Math.sin(a) * .6, -Math.cos(a) * .6, .7, 10); } }
+  }
+  _ring(x, z, power, n) { this.uw.uR.value[this.ri++ % this.uw.uR.value.length].set(x, z, 0, .034 * power); for (let i = 0; i < n; i++) { const a = i / n * 6.283 + Math.random() * .4, v = (.35 + .55 * Math.random()) * power; this._drop(x + Math.sin(a) * .03, .01, z + Math.cos(a) * .04, Math.sin(a) * v, (.9 + 1.0 * Math.random()) * Math.sqrt(power), Math.cos(a) * v * .8 + .25, .6 + .6 * Math.random()); } }
+  _turn(x, z) { const c = Math.cos(this.rel), n = Math.sin(this.rel); return [x * c + z * n, z * c - x * n]; }
+  // 波紋を1つ起こす。x, z は乗り物から見た位置
+  splash(x, z, power = 1, crown = false) { if (!this.uw || this.hg > .06) return; [x, z] = this._turn(x, z); this._ring(x, z, power, crown ? 46 : 0); }
+  // しぶきを1粒飛ばす
+  drop(x, y, z, vx, vy, vz, s = 1) { if (!this.uw) return; [x, z] = this._turn(x, z); [vx, vz] = this._turn(vx, vz); this._drop(x, y + (this.hg || 0), z, vx, vy, vz, s); }
+  _drop(x, y, z, vx, vy, vz, s = 1) { const D = this.drops; if (!D) return; const d = D[this.di++ % D.length]; d.p.set(x, y, z); d.v.set(vx, vy, vz); d.s = s * (.7 + .6 * Math.random()); d.on = true; }
+  _drops(dt, velocity) {
+    const I = this.inst, m = M(), q = Q(), s = V(), n = V(); this.drops.forEach((d, i) => { if (d.on) { d.v.y -= 7.2 * dt; d.p.addScaledVector(d.v, dt); d.p.z -= velocity * .22 * dt; if (d.p.y < -.01 && d.v.y < 0) d.on = false; } if (!d.on) { I.setMatrixAt(i, m.makeScale(0, 0, 0)); return; } const l = d.v.length(); n.copy(d.v).divideScalar(l || 1); q.setFromUnitVectors(UP, n); s.set(1, 1 + Math.min(2.4, l * .8), 1).multiplyScalar(d.s); I.setMatrixAt(i, m.compose(d.p, q, s)); }); I.instanceMatrix.needsUpdate = true;
+  }
+  _flow(dt, velocity, speed) {
+    const U = this.uw; if (!U) return; this._drops(dt, velocity); U.uB.value += ((this.exhale ?? 0) - U.uB.value) * Math.min(1, dt * 8); U.uS.value += velocity * dt; U.uT.value += dt; U.uV.value += (speed - U.uV.value) * Math.min(1, dt * 4); for (const r of U.uR.value) { r.z += dt; r.y -= velocity * dt; }
+    this.near += dt * (1 + speed * 3); if (this.near > 1) { this.near = 0; if (this.contact > .5) this.splash((Math.random() - .5) * .16, -.80 - Math.random() * .1, .35 + .3 * speed); }
+  }
+  // 口のある乗り物(ドラゴン): ほえる
+  roar(sec = 1) { this.rt = sec; }
+  // 泳ぐ人: 水面としぶきを、今いる地面の色にする。毎フレーム呼んでよい。色はなめらかに移る
+  setGround(color) { if (!this.liquid) return; (this.ground ??= new THREE.Color()).set(color).multiplyScalar(1 / .56); if (!this.tinted) { this.tinted = true; this.liquid.color.copy(this.ground); this.poolMat?.color.copy(this.ground); } }
+  update(dt, { velocity = 0, speed = 0, height = 0, heading } = {}) { // height: 跳んでいる高さ(m)
+    if (this.ground) { this.liquid.color.lerp(this.ground, Math.min(1, dt * 6)); this.poolMat?.color.copy(this.liquid.color); this.dropMat?.color.copy(this.liquid.color).multiplyScalar(.80).lerp(WHITE, .22); } if (this.pool && !this.uw) this.pool.position.y = this.poolY - height; this._anchor(dt, velocity, height, heading); this._flow(dt, velocity, speed);
+    this.t += dt; this.ph += dt * (1.6 + 4.2 * speed); const fl = this.sync.find(q => q.c.name === 'fly'); if (fl) this.ph = fl.m.time / fl.c.duration * Math.PI * 2; // 羽ばたきと体の揺れをそろえる
+    if (this.jaw.length) { // 口: ふだんは半分閉じて息をし、ときどきほえる
+      this.rt -= dt; if ((this.jt -= dt) < 0) { this.jt = 3.5 + Math.random() * 3; this.rt = Math.max(this.rt, .9); } const want = this.rt > 0 ? .02 + .05 * Math.sin(this.t * 34) : .74 + .12 * Math.sin(this.t * 2.1); this.jx += (want - this.jx) * Math.min(1, dt * (this.rt > 0 ? 13 : 5)); for (const [f, i] of this.jaw) f[i] = this.jx; }
+     if (this.main) this.turn += velocity * dt / this.main.r / (Math.PI * 2);
+    for (const w of this.wheels) w.o.rotation.x += velocity * dt / w.r; for (const [o, r] of this.spin) o.rotation.y += r * dt * (.35 + .65 * speed);
+    for (const [f, a, b] of this.waves) { f[a] = Math.sin(this.ph); f[b] = Math.cos(this.ph); }
+    for (const q of this.sync) if (q.c.name === 'gallop') { q.w += (Math.min(1, speed * 5) - q.w) * Math.min(1, dt * 5); q.a.setEffectiveWeight(q.w); } // 止まると馬は立ち止まる
+    for (const { m, c, turn } of this.sync) if (turn) m.setTime(((this.turn * turn % 1) + 1) % 1 * c.duration); else m.update(dt * (c.name === 'gallop' ? (speed < .02 ? 0 : .45 + .75 * speed) : c.name === 'fly' ? .55 + .65 * speed : c.name === 'smoke' ? .35 + .65 * speed : speed));
+    this.siren.forEach((o, i) => { o.material.emissiveIntensity = speed > .02 && (this.t * 4 + i) % 2 < 1 ? 2.6 : .25; }); for (const g of this.glow) g.emissiveIntensity = 1.2 + .5 * Math.sin(this.t * 31) + speed;
+  }
+}

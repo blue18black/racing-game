@@ -71,7 +71,7 @@ export class Showroom {
     this.turn.clear();
     this.turn.add(car.root);
     this.size = Math.max(Math.hypot(car.size.x, car.size.z), car.size.y * 1.25, 1.3);
-    this.tall = car.size.y + (car.cfg.hover || 0);
+    this.tall = car.size.y + car.hover;
     this.disc.scale.setScalar(Math.hypot(car.size.x, car.size.z) * 0.56);
   }
 
@@ -91,6 +91,7 @@ export class Showroom {
       const s = Math.min(1.35, 2.35 / Math.max(car.size.z, car.size.x, car.size.y));
       g.add(car.root); g.scale.setScalar(s); g.position.set(x, h, 0);
       g.userData = { h, at: 0.5 + (2 - i) * 0.55 };
+      car.rig?.rider.win();
       this.stand.add(block, face, g);
       return { car, g };
     });
@@ -119,7 +120,7 @@ export class Showroom {
       this.turn.rotation.y = this.disc.rotation.y = 0.6 + (this.spin += dt * 0.7);
       this.pop = damp(this.pop ?? 1, 1, 9, dt);
       this.turn.scale.setScalar(0.75 + 0.25 * this.pop);
-      if (this.car) animateCar(this.car, dt * 3, Math.sin(t * 1.3) * 0.5, t, 0.4);
+      if (this.car) animateCar(this.car, dt * 3, Math.sin(t * 1.3) * 0.5, t, 0.4, 0, { dt, heading: this.turn.rotation.y });
       this.near = damp(this.near ?? this.size, this.size, 9, dt);
       this.mid = damp(this.mid ?? 0.6, (this.tall ?? 1.2) * 0.45, 9, dt);
       const d = this.near * (tall ? Math.max(2.9, 2.2 / aspect) : 3.15 * Math.max(1, 1.48 / aspect));
@@ -137,7 +138,7 @@ export class Showroom {
         g.visible = u > 0;
         g.position.y = g.userData.h + (1 - u * u) * 5 + hop;
         g.rotation.y = 0.45 + Math.sin(t * 0.8 + g.position.x) * 0.4;
-        animateCar(car, dt * 2, Math.sin(t * 2) * 0.5, t, 0.3);
+        animateCar(car, dt * 2, Math.sin(t * 2) * 0.5, t, 0.3, 0, { dt, heading: g.rotation.y });
       }
       if (this.cup) {
         const u = Math.min(1, Math.max(0, (t - 2.1) / 0.6)), e = 1 - (1 - u) ** 3;

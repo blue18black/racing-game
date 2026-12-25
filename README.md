@@ -143,9 +143,9 @@ GitHub Pages では、リポジトリの Settings → Pages で `main` ブラン
 
 ## 車を増やすとき
 
-`models-hd/` に GLB を置き、`js/config.js` の `cars` に1行足して、`node tools/pack_cars.mjs 車のid` を実行します(Node.js が必要)。モデルを差し替えたときも同じです。実行しないとゲームに反映されません。マシン選択の小さな絵は、`?debug=thumbs` を開いて画像を右クリックし、`models/thumbs/車のid.webp` として保存します(なくても動きます)。車は20台あり、レースには自分の車と、残りからランダムに選ばれた7台が出ます。
+`models-hd/` に GLB を置き、`js/config.js` の `cars` に1行足して、`node tools/pack_cars.mjs 車のid` を実行します(Node.js が必要)。モデルを差し替えたときも同じです。実行しないとゲームに反映されません。マシン選択の小さな絵は、`?debug=thumbs` を開いて画像を右クリックし、`models/thumbs/車のid.webp` として保存します(なくても動きます)。車は34台あり、レースには自分の車と、残りからランダムに選ばれた7台が出ます。
 
-- `models-hd/` は元の高品質モデル(約130MB)で、Git には入れません。ゲームが読むのは、そこから作った `models/pack/cars/` です。
+- `models-hd/` は元の高品質モデル(約260MB)で、Git には入れません。ゲームが読むのは、そこから作った `models/pack/cars/` です。
 - パソコンでは、自分の車とマシン選択に高品質の形(約30万ポリゴン)を使います。相手の車とスマホでは、減らした形(約3.4万、遠くでは約1万)を使います。
 - 色、金属感、ツヤは引き継ぎます。布やゴムの細かい表面模様(画像)は、軽くするために省いています。
 - アイテムのモデル(`models/items/`)を変えたときは、`node tools/pack_models.mjs` を実行します。
@@ -175,6 +175,7 @@ GitHub Pages では、リポジトリの Settings → Pages で `main` ブラン
 | `tools/make_items.py` | `models/items/` のモデルを Blender で作り直すスクリプト(遊ぶだけなら不要) |
 | `js/online.js` / `js/netRace.js` / `js/net.js` | オンラインの画面と進行、レース中の同期、通信(調整は `js/config.js` の `net`) |
 | `js/hud.js` / `js/input.js` | 画面表示、操作 |
+| `js/rider.js` | 乗り手の体と、足、羽、煙、水などの動き。モデルに付いてきたもの(作り方の説明は `models-hd/README.md`) |
 | `js/models.js` / `js/debug.js` | 車モデルの読み込み、確認画面 |
 | `js/tune.js` | 走りの調整画面 |
 | `js/vendor/` | Three.js と PeerJS(どちらもMITライセンス) |

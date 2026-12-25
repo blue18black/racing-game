@@ -21,7 +21,7 @@ export async function runModelViewer(renderer, onReady) {
   document.body.append(labels);
   const items = cars.map((car, i) => {
     const g = new Group();
-    g.position.set(((i % 5) - 2) * 5, 0, (Math.floor(i / 5) - 1.5) * 8);
+    g.position.set(((i % 5) - 2) * 5, 0, (Math.floor(i / 5) - 3) * 8);
     g.add(car.root);
     g.add(new ArrowHelper(new Vector3(0, 0, 1), new Vector3(0, 0.05, 0), car.size.z / 2 + 0.9, 0xff3b3b, 0.45, 0.3));
     scene.add(g);
@@ -60,7 +60,7 @@ export async function runModelViewer(renderer, onReady) {
     camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d + 0.5, Math.cos(yaw) * Math.cos(pitch) * d);
     camera.lookAt(0, 0.5, 0);
     for (const it of items) {
-      animateCar(it.car, 2 * dt, Math.sin(now / 700), now / 1000, 0.5 + 0.5 * Math.sin(now / 900));
+      animateCar(it.car, 2 * dt, Math.sin(now / 700), now / 1000, 0.5 + 0.5 * Math.sin(now / 900), 0, { dt, heading: 0 });
       v.copy(it.g.position).setY(-0.25).project(camera);
       it.el.style.transform = `translate(-50%,0) translate(${((v.x + 1) / 2) * w}px,${((1 - v.y) / 2) * h + 14}px)`;
     }
@@ -84,7 +84,8 @@ export async function runThumbs(renderer, onReady) {
     const car = await loadCar(cfg.id, FINE), g = new Group(), s = car.size;
     g.add(car.root); g.rotation.y = 0.75;
     scene.add(g);
-    const d = Math.max(Math.hypot(s.x, s.z) * 0.95, s.y * 1.35) * 1.95, y = (s.y + (cfg.hover || 0)) / 2;
+    if (car.rig) for (let i = 0; i < 40; i++) animateCar(car, 0.08, 0, i / 60, 0.6, 0, { dt: 1 / 60, heading: 0.75 });       // 走っている姿で撮る
+    const d = Math.max(Math.hypot(s.x, s.z) * 0.95, s.y * 1.35) * (car.rig ? 2.1 : 1.95), y = (s.y + car.hover) / 2;
     camera.position.set(0, y + d * 0.3, d); camera.lookAt(0, y, 0);
     renderer.render(scene, camera);
     const img = new Image();

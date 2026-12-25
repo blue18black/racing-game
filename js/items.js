@@ -202,7 +202,7 @@ export class Items {
     if (s.type === 'banana' && back) {
       const l = this.track.locate(s.x, s.z, k.loc.i, s.loc);     // 空中で置いても、真下の地面に置く
       if (l.void) { this._remove(s); return; }
-      s.y = l.y; s.still = true; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z });
+      s.y = l.y; s.still = true; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z, index: e.index, back: true });
       return;
     }
     const dir = back ? -1 : 1, out = k.reach + k.radius + 0.9;
@@ -218,7 +218,7 @@ export class Items {
       s.vx = fx * v; s.vz = fz * v;
       if (s.type === 'red' && !back) s.target = this._ahead(e);
     }
-    this.events.push({ type: 'throw', x: s.x, y: s.y, z: s.z });
+    this.events.push({ type: 'throw', x: s.x, y: s.y, z: s.z, index: e.index, back });
   }
 
   _ahead(e) { const o = this.race.order[e.rank - 2]; return o && !o.laps.finished ? o : null; }

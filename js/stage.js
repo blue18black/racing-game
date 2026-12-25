@@ -34,7 +34,7 @@ export class Stage {
     this.party = new Party(this.particles, this.shards);
     this.itemsView = new ItemsView(scene, this);
     this.karts = cars.map((c) => new Kart(this.track, c.cfg, classId));
-    this.karts.forEach((k, i) => k.setSize(cars[i].size.x, cars[i].size.z, cars[i].size.y + (cars[i].cfg.hover || 0)));
+    this.karts.forEach((k, i) => k.setSize(cars[i].size.x, cars[i].size.z, Math.max(0.6, cars[i].size.y + cars[i].hover)));
     for (const c of cars) c.root.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
     this.views = this.karts.map((k, i) => new KartView(scene, k, cars[i], this, theme));
   }
@@ -88,6 +88,7 @@ export class Stage {
     this.world.dispose();
     this.scene.traverse((o) => {
       if (o.isInstancedMesh || o.isLight) o.dispose();
+      if (o.isSkinnedMesh) o.skeleton.dispose();
       o.geometry?.dispose();
       for (const m of [o.material].flat()) {
         if (!m || m === itemMaterial) continue;                        // アイテムの素材は次のレースでも使う

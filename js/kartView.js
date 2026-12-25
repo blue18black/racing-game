@@ -64,7 +64,7 @@ export class KartView {
     this.glow = new Map();
     const own = new Map();             // 車体の素材は全車で共有しているので、自分用に分ける(点滅灯は元から別)
     car.root.traverse((o) => {
-      if (!o.material?.emissive || car.sirens.some((s) => s.mat === o.material)) return;
+      if (!o.material?.emissive || o.material.userData.keep || car.sirens.some((s) => s.mat === o.material)) return;
       if (!own.has(o.material)) own.set(o.material, o.material.clone());
       o.material = own.get(o.material);
       this.glow.set(o.material, null);
@@ -127,7 +127,9 @@ export class KartView {
     this.group.updateMatrixWorld();
 
     // ドリフト中の前輪は逆ハンドル
-    animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed * dt);
+    animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed * dt,
+      { dt, air: !k.grounded, drift: k.drift, height: Math.max(0, this.pos.y - l.y), live: near });
+    if (this.car.rig) this._rider(k);
     if (this.flat > 0.01 || this.flapping) {                       // ペタンコの車輪は、薄い板になってパタパタ回る
       this.flapping = this.flat > 0.01;
       this.flap = (this.flap || 0) + dt * 15;
@@ -163,6 +165,17 @@ export class KartView {
     this._drift(dt, time);
     if (near) { this._emit(dt); } else this._skids(false);
   }
+
+  /** 乗り手のしぐさのうち、レースの状態で決まるもの */
+  _rider(k) {
+    const { motion, rider } = this.car.rig, race = this.fx.race, T = this.theme;
+    motion.setGround((k.offroad ? T.offroad : T.road)[0]);           // 泳ぐ人の水を、地面の色にする
+    if (this.race !== race) { this.race = race; this.entry = race?.entries.find((e) => e.kart === k); this.done = false; rider.reset(); }
+    const done = !!this.entry?.laps.finished;
+    if (done !== this.done) { this.done = done; if (!done) rider.reset(); else if (this.entry.rank <= 3) rider.win(); else rider.lose(); }
+  }
+  /** アイテムを投げた */
+  throwPose(back) { if (this.near && !this.done) this.car.rig?.rider.throwItem(back ? 'back' : 'front'); }
 
   /** 水面(溶岩、雲の海、流砂)に落ちた瞬間のしぶき */
   _splash(k) {
@@ -252,6 +265,10 @@ export class KartView {
       if (e.type === 'spin') this.crash = { kind: e.kind, total: e.time, turns: Math.max(1, Math.round(e.time * 1.9)), side: Math.random() < 0.5 ? -1 : 1 };
       if (e.type === 'boost') { this.flameKind = FLAMES[e.kind] ? e.kind : 'dash'; this.flamePower = 1.35; if (this.near) this._ignite(); }
       if (!this.near) continue;
+      if (this.car.rig && !this.done) {
+        const { rider } = this.car.rig;
+        if (e.type === 'trick') rider.trick(); else if (e.type === 'spin') rider.hit(e.time); else if (e.type === 'boost' && !rider.busy) rider.boost();
+      }
       if (e.type === 'hop') this.squashV += 3.2;
       if (e.type === 'land') { this.squashV -= Math.min(6, e.power * 0.42); if (e.power > 6) this._dust(10); }
       if (e.type === 'driftStart') this._dust(5);
