@@ -15,11 +15,35 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+/** コースの風景写真。small は小さい絵 */
+export const photoOf = (id, small = false) => `img/courses/${id}${small ? '.s' : ''}.webp`;
+
+/** メニューの後ろに出す風景。先に小さい絵を出し、大きい絵が届いたら重ねる */
+class Scenery {
+  constructor(root) { this.root = root; this.id = null; this.timer = 0; }
+  show(id, flip = false) {
+    this.root.hidden = false;
+    this.root.classList.toggle('flip', flip);
+    if (this.id === id) return;
+    this.id = id;
+    const img = (small) => { const el = new Image(); el.alt = ''; el.src = photoOf(id, small); return el; };
+    const layer = h('div', {}, img(true)), full = img(false), old = [...this.root.children];
+    this.root.append(layer);
+    full.decode().then(() => { layer.append(full); }, () => {});
+    setTimeout(() => old.forEach((o) => o.remove()), 700);
+  }
+  hide() { this.stop(); this.root.hidden = true; this.root.replaceChildren(); this.id = null; }
+  /** 一定の時間ごとに fn を呼ぶ。画面を移ると止まる */
+  every(ms, fn) { this.stop(); this.timer = setInterval(fn, ms); }
+  stop() { clearInterval(this.timer); }
+}
+
 const usable = (b) => !b.disabled && b.tabIndex >= 0 && b.getClientRects().length > 0;
 
 export class Ui {
   constructor() {
     this.root = $('menu');
+    this.scenery = new Scenery($('scenery'));
     this.back = null; this.readyAt = 0; this.quietUntil = 0;
     // マウスを乗せたら選ぶ
     addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const b = e.target.closest?.('button'); if (b && this.active?.contains(b) && usable(b)) b.focus(); } });
@@ -36,21 +60,24 @@ export class Ui {
   /** 操作の対象になっている画面。一時停止が一番上 */
   get active() { return !$('pause').hidden ? $('pause') : !this.root.hidden ? this.root : null; }
 
-  /** 画面を切り替える。back は「戻る」、focus は最初に選ぶボタン、wait は押し間違いを無視する時間 */
-  open(name, { title = '', back = null, focus = null, wait = 0.15 }, ...body) {
+  /** 画面を切り替える。back は「戻る」、focus は最初に選ぶボタン、wait は押し間違いを無視する時間。後ろは、scenery=コースの写真、art=タイトルの絵 */
+  open(name, { title = '', sub = '', back = null, focus = null, wait = 0.15, scenery = false, art = false }, ...body) {
+    $('key').hidden = !art;
+    if (scenery) this.scenery.stop(); else this.scenery.hide();
     this.back = back;
     this.name = name;
     this.readyAt = performance.now() + wait * 1000;
     this.quietUntil = performance.now() + 120;
     this.root.className = name;
     this.root.replaceChildren(
-      ...(back || title ? [h('header', {}, back && h('button.back', { onclick: () => back(), tabIndex: -1, ariaLabel: '戻る' }, 'もどる'), title && h('h1', {}, title))] : []),
+      ...(back || title ? [h('header', {}, back && h('button.back', { onclick: () => back(), tabIndex: -1, ariaLabel: '戻る' }, 'もどる'), title && h('h1', {}, sub && h('small', {}, sub), title))] : []),
       h('main', {}, ...body),
+      ...(back ? [h('footer', { html: '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>えらぶ</span><span><kbd>L</kbd><kbd>Enter</kbd>けってい</span><span><kbd>K</kbd><kbd>Esc</kbd>もどる</span>' })] : []),
     );
     this.root.hidden = false;
     (focus || [...this.root.querySelectorAll('button')].find(usable))?.focus();
   }
-  close() { this.root.hidden = true; this.root.replaceChildren(); this.back = null; this.name = ''; document.activeElement?.blur?.(); }
+  close() { $('key').hidden = true; this.scenery.hide(); this.root.hidden = true; this.root.replaceChildren(); this.back = null; this.name = ''; document.activeElement?.blur?.(); }
 
   /** 毎フレーム呼ぶ。onPauseBack は一時停止中の「戻る」 */
   handle(menu, onPauseBack) {
@@ -84,14 +111,15 @@ export class Ui {
 /** 音量のボタン。左右のキーか、目盛りを押して変える */
 export function volumeButtons() {
   const all = [['bgm', 'おんがく'], ['sfx', 'こうかおん']].map(([kind, label]) => {
-    const marks = Array.from({ length: 10 }, () => h('u')), meter = h('i', {}, marks), num = h('em', {});
+    const marks = Array.from({ length: 10 }, () => h('u')), meter = h('i', {}, marks), mute = h('s', {}, '0'), num = h('em', {});
     const set = (v) => { audio.setVolume(kind, v); document.dispatchEvent(new Event('volume')); if (kind === 'sfx') audio.sfx('coin'); };
-    const draw = () => { const v = audio.volume[kind]; marks.forEach((m, i) => { m.className = i < v ? 'on' : ''; }); num.textContent = v; };
+    const draw = () => { const v = audio.volume[kind]; marks.forEach((m, i) => { m.className = i < v ? 'on' : ''; }); num.textContent = v; b.classList.toggle('off', !v); };
     const b = h('button.volume', { ariaLabel: `${label}の音量`, onclick: (e) => {
       const r = meter.getBoundingClientRect();                       // キーやパッドの決定では、1つずつ上げて、最大の次は0へ戻る
-      if (e.detail && e.clientX >= r.left - 14) set(Math.ceil(((e.clientX - r.left) / r.width) * 10));
+      if (mute.contains(e.target)) set(0);
+      else if (e.detail && e.clientX >= r.left - 14) set(Math.ceil(((e.clientX - r.left) / r.width) * 10));
       else set((audio.volume[kind] + 1) % 11);
-    } }, h('b', {}, label), meter, num);
+    } }, h('b', {}, label), mute, meter, num);
     b.adjust = (d) => set(audio.volume[kind] + d);
     document.addEventListener('volume', function redraw() { if (b.isConnected) draw(); else document.removeEventListener('volume', redraw); });
     draw();

@@ -10,12 +10,13 @@ const THROW = new Set(['banana', 'green', 'red', 'bomb']);
 /** 落ちているとき、触ると得をするもの */
 const GOOD = new Set(['mushroom', 'star']);
 
-/** 点から車まで(前後に伸びたカプセル形)の距離 */
+/** 点から車体(見た目と同じ大きさの箱)までの距離。中に入っていれば0 */
 function distance(k, x, z) {
   const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), dx = x - k.x, dz = z - k.z;
-  const t = clamp(dx * fx + dz * fz, -k.reach, k.reach);
-  return Math.hypot(dx - fx * t, dz - fz * t) - k.radius;
+  return Math.hypot(Math.max(0, Math.abs(dx * fz - dz * fx) - k.halfW), Math.max(0, Math.abs(dx * fx + dz * fz) - k.halfL));
 }
+/** 高さが車体に届いているか。飛び越えたものや、下を通ったものは当たらない */
+const level = (k, y) => y - k.y < k.tall + 0.25 && k.y - y < 1.4;
 
 /** 車の周りを回る物の位置(車からのずれ)。車の形に合わせただ円 */
 export function orbitOffset(k, yaw, angle) {
@@ -148,7 +149,7 @@ export class Items {
   }
 
   _power(id, k) {
-    if (id === 'mushroom') k.addBoost(I.mushroomTime, 'orange');
+    if (id === 'mushroom') { k.addBoost(I.mushroomTime, 'orange'); k.mushroomAt = this.time; k.ink = Math.min(k.ink, 0.3); }       // スミは風で飛ぶ
     else { k.star = I.starTime; k.mini = 0; k.ink = 0; }
   }
 
@@ -207,11 +208,11 @@ export class Items {
     const dir = back ? -1 : 1, out = k.reach + k.radius + 0.9;
     s.x = k.x + fx * dir * out; s.z = k.z + fz * dir * out; s.y = k.y;
     if (s.type === 'banana') {                                   // 前へ山なりに投げ、落ちた所に残る
-      s.vx = k.vx + fx * I.bananaThrow; s.vz = k.vz + fz * I.bananaThrow; s.vy = I.bananaRise; s.y += 1;
+      s.vx = k.vx + fx * I.throwSpeed; s.vz = k.vz + fz * I.throwSpeed; s.vy = I.throwRise; s.y += 1;
       s.safe = 0.3;                                              // 手を離れたら、投げた本人もくらう
     } else if (s.type === 'bomb') {
-      const v = back ? -7 : I.bombThrow;
-      s.vx = k.vx + fx * v; s.vz = k.vz + fz * v; s.vy = back ? 4 : 8.5; s.y += 1;
+      const v = back ? -7 : I.throwSpeed;
+      s.vx = k.vx + fx * v; s.vz = k.vz + fz * v; s.vy = back ? 4 : I.throwRise; s.y += 1;
     } else {
       const v = (s.type === 'green' ? I.greenSpeed : I.redSpeed) * dir;
       s.vx = fx * v; s.vz = fz * v;
@@ -256,7 +257,7 @@ export class Items {
     const ground = l.void ? -Infinity : l.y;
     if (s.type === 'bomb') {
       s.vy -= P.gravity * dt; s.y += s.vy * dt;
-      if (s.y <= ground + 0.02 && s.y > ground - 2) { s.y = ground; s.vy = s.vy < -5 ? -s.vy * 0.35 : 0; const f = Math.exp(-2.2 * dt); s.vx *= f; s.vz *= f; }
+      if (s.y <= ground + 0.02 && s.y > ground - 2) { s.y = ground; const f = s.vy < -5 ? 0.55 : Math.exp(-2.2 * dt); s.vy = s.vy < -5 ? -s.vy * 0.35 : 0; s.vx *= f; s.vz *= f; }
       if (s.age > I.bombFuse) this._explode(s, I.bombRadius);
     } else if (s.type === 'banana') {
       s.vy -= P.gravity * dt; s.y += s.vy * dt;
@@ -303,25 +304,34 @@ export class Items {
     if (!l.void) s.y = Math.max(l.y, s.y + (l.y - s.y) * (1 - Math.exp(-10 * dt)));
     for (const e of this.race.entries) {
       const c = e.kart;
-      if (c.rescue || (e === s.owner && s.age < 1) || e === o || distance(c, s.x, s.z) > 0.7 || Math.abs(c.y - s.y) > 1.8) continue;
+      if (c.rescue || (e === s.owner && s.age < 1) || e === o || distance(c, s.x, s.z) > 0.7 || !level(c, s.y)) continue;
       this._hit(e, 'blast');
     }
     for (const b of this.shots) if (b !== s && !b.gone && b.owner !== s.owner && Math.abs(b.y - s.y) < 1.6 && Math.hypot(b.x - s.x, b.z - s.z) < 1.2) { this._break(b); if (b.type === 'bomb') this._explode(b, I.bombRadius); }
   }
 
-  /** 1位の真上へ上がり、少し止まってから落ちる */
+  /** 1位の頭の上を飛び、少し上がってから落ちる。落ちる瞬間にキノコを使われると、置いていかれる */
   _dive(dt, s) {
     const k = s.dive.kart;
     if (s.dive.laps.finished) { this._break(s); return; }
     if (k.rescue) { s.dive = null; return; }
     s.fall += dt;
-    const up = Math.min(1, s.fall / I.blueRise), drop = Math.max(0, s.fall - I.blueRise - I.blueWait);
+    const up = Math.min(1, s.fall / I.blueRise), lift = Math.min(1, Math.max(0, (s.fall - I.blueRise - I.blueWait) / I.blueLift)), fall = s.fall - I.blueRise - I.blueWait - I.blueLift, drop = Math.max(0, fall / I.blueDrop);
+    s.phase = drop > 0 ? 'drop' : lift > 0 ? 'lift' : 'hover';
     if (s.fall <= dt) s.from = [s.x - k.x, s.y - k.y, s.z - k.z];
-    const e = up * up * (3 - 2 * up), h = I.blueHeight - drop * drop * 60;
+    const top = I.blueHeight + I.blueLiftHeight, e = up * up * (3 - 2 * up), h = drop > 0 ? top - (top - 0.5) * drop * drop : I.blueHeight + I.blueLiftHeight * lift * (2 - lift);
+    if (!s.miss && drop > 0 && k.mushroomAt !== undefined && this.time - k.mushroomAt <= fall + I.blueDodge) s.miss = { y: k.y, vx: k.vx * 0.3, vz: k.vz * 0.3 };
+    if (s.miss) {
+      s.x += s.miss.vx * dt; s.z += s.miss.vz * dt;
+      const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
+      s.y = (l.void ? s.miss.y : l.y) + h;
+      if (drop >= 1) this._explode(s, I.blueRadius, null, s.dive);
+      return;
+    }
     s.x = k.x + s.from[0] * (1 - e); s.z = k.z + s.from[2] * (1 - e); s.y = k.y + s.from[1] * (1 - e) + h * e;
     s.vx = k.vx; s.vz = k.vz; s.vy = 0;
     this.track.locate(s.x, s.z, k.loc.i, s.loc);
-    if (h <= 0.5) this._explode(s, I.blueRadius, s.dive);
+    if (drop >= 1) this._explode(s, I.blueRadius, s.dive);
   }
 
   // ---------- 当たり ----------
@@ -353,7 +363,7 @@ export class Items {
       const s = list[i];
       if (s.gone || s.type === 'blue') continue;
       if (GOOD.has(s.type)) {                                    // 落ちているキノコとスターは、触った車に効く
-        const e = s.still && this.race.entries.find(({ kart: k }) => !k.rescue && !(k.spin > 0) && !(k.bullet > 0) && Math.abs(s.y - k.y) < 1.8 && distance(k, s.x, s.z) < 0.6);
+        const e = s.still && this.race.entries.find(({ kart: k }) => !k.rescue && !(k.spin > 0) && !(k.bullet > 0) && level(k, s.y) && distance(k, s.x, s.z) < 0.6);
         if (e) { this._remove(s); this._power(s.type, e.kart); this.events.push({ type: 'use', id: s.type, x: s.x, y: s.y, z: s.z }); }
         continue;
       }
@@ -371,7 +381,7 @@ export class Items {
       if (s.loose && !s.still) continue;
       for (const e of this.race.entries) {
         const k = e.kart;
-        if (k.rescue || (e === s.owner && (s.held || s.age < (s.safe ?? 0.7))) || Math.abs(s.y - k.y) > 1.8) continue;
+        if (k.rescue || (e === s.owner && (s.held || s.age < (s.safe ?? 0.7))) || !level(k, s.y)) continue;
         if (!s.held && this._shield(e, s)) break;
         if (Math.abs(s.x - k.x) > 6 || Math.abs(s.z - k.z) > 6 || distance(k, s.x, s.z) > 0.45) continue;
         if (s.held && this._shield(e, s)) break;                 // ほかの車が構えている物は、車に当たるときだけ防ぐ
@@ -387,11 +397,11 @@ export class Items {
   _break(s) { this.events.push({ type: 'break', id: s.type, x: s.x, y: s.y, z: s.z }); this._remove(s); }
   _remove(s) { s.gone = true; const e = s.owner; if (e.held === s) e.held = null; if (e.orbit.length) e.orbit = e.orbit.filter((o) => o !== s); }
 
-  /** force: 攻撃直後の保護を無視して必ず当てる相手 */
-  _explode(s, radius, force = null) {
+  /** force: 攻撃直後の保護を無視して必ず当てる相手。spare: 当てない相手 */
+  _explode(s, radius, force = null, spare = null) {
     this._remove(s);
     this.events.push({ type: 'explode', id: s.type, x: s.x, y: s.y + 0.5, z: s.z, radius });
-    for (const e of this.race.entries) if (!e.kart.rescue && Math.abs(e.kart.y - s.y) < 4 && distance(e.kart, s.x, s.z) < radius) this._hit(e, 'blast', e === force);
+    for (const e of this.race.entries) if (e !== spare && !e.kart.rescue && Math.abs(e.kart.y - s.y) < 4 && distance(e.kart, s.x, s.z) < radius) this._hit(e, 'blast', e === force);
     for (const o of this.shots) if (!o.gone && o.type !== 'blue' && Math.hypot(o.x - s.x, o.z - s.z) < radius) this._break(o);
   }
 
@@ -411,7 +421,7 @@ export class Items {
     if (e.held) {
       e.holdTime -= dt;
       const s = e.held, aimed = front < 32 && ahead && Math.abs(wrap(Math.atan2(ahead.kart.x - k.x, ahead.kart.z - k.z) - k.yaw)) < 0.09;
-      const go = s.type === 'banana' ? rear < 9 && e.holdTime < 5 : s.type === 'green' ? aimed : s.type === 'red' ? front < 70 : front < 26 && front > 9;
+      const go = s.type === 'banana' ? rear < 9 && e.holdTime < 5 : s.type === 'green' ? aimed : s.type === 'red' ? front < 70 : front < 42 && front > 18;
       if (go || e.holdTime <= 0) this._throw(e, s.type === 'banana' || (!go && rear < 25));
       return;
     }

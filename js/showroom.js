@@ -3,6 +3,7 @@ import {
   BoxGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, InstancedMesh, LatheGeometry, Matrix4, Mesh,
   MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, SRGBColorSpace, TorusGeometry, Vector2, Vector3, Euler,
 } from 'three';
+import { CONFIG } from './config.js';
 import { FINE, loadCar, animateCar } from './models.js';
 import { itemMaterial } from './itemModels.js';
 
@@ -18,30 +19,51 @@ export class Showroom {
     sun.position.set(3, 6, 5);
     this.scene.add(new HemisphereLight(0xffffff, 0x9fb6d8, 2), sun);
     this.disc = new Group();
-    const put = (r, h, y, color) => { const m = new Mesh(new CylinderGeometry(r, r * 1.04, h, 48), new MeshLambertMaterial({ color })); m.position.y = y; this.disc.add(m); };
-    put(1, 0.05, -0.025, 0xffffff); put(1.12, 0.05, -0.075, 0xffd93b); put(1.2, 0.07, -0.135, 0x2f6bff);
+    const put = (r, h, y, color, glow) => { const m = new Mesh(new CylinderGeometry(r, r * 1.04, h, 96), new MeshLambertMaterial({ color, emissive: color, emissiveIntensity: glow })); m.position.y = y; this.disc.add(m); };
+    put(1, 0.05, -0.025, 0x33477f, 0.15); put(1.03, 0.04, -0.06, 0xffc61a, 0.9); put(1.2, 0.07, -0.115, 0x16224a, 0.1);
     this.turn = new Group();
     this.stand = new Group();                  // 表彰台
     this.scene.add(this.disc, this.turn, this.stand);
-    this.cars = new Map();
+    this.cars = new Map(); this.ready = new Map();                  // ready = すぐ出せる車
+    this.spin = 0;
     this.time = 0; this.mode = 'car'; this.want = null; this.size = 3;
   }
 
   /** 車を1台、大きく見せる */
   async show(id) {
+    if (this.mode === 'car' && this.want === id) return;
     this.mode = 'car'; this.want = id;
     this.stand.clear(); this.disc.visible = this.turn.visible = true;
-    this.pop = 0;
+    this.pop = 0; this.spin = 0;                                   // どの車も、同じ向きから回り始める
     if (FINE && this.fine?.id === id) return this._place(this.fine.car);
-    if (!this.cars.has(id)) this.cars.set(id, loadCar(id));
-    const car = await this.cars.get(id);
-    if (this.want !== id || this.mode !== 'car') return;
-    this._place(car);
+    if (this.ready.has(id)) this._place(this.ready.get(id));
+    else {
+      this.turn.clear(); this.car = null;                          // 前の車を残さない
+      const car = await this._light(id);
+      if (this.want !== id || this.mode !== 'car') return;
+      this._place(car);
+    }
     if (!FINE) return;
+    await new Promise((r) => setTimeout(r, 450));                  // 次々に選んでいる間は、くわしい形を取りに行かない
+    if (this.want !== id || this.mode !== 'car') return;
     const best = await loadCar(id, true);                          // 先に軽い形を出し、くわしい形が届いたら入れ替える
     if (this.want !== id || this.mode !== 'car') return;
     this.fine = { id, car: best };
     this._place(best);
+  }
+
+  _light(id) {
+    if (!this.cars.has(id)) this.cars.set(id, loadCar(id).then((car) => { this.ready.set(id, car); return car; }));
+    return this.cars.get(id);
+  }
+
+  /** 全部の車を裏で用意しておく。first から順に、少しずつ */
+  async prepare(first) {
+    if (this.preparing) return;
+    this.preparing = true;
+    const ids = CONFIG.cars.map((c) => c.id), at = Math.max(0, ids.indexOf(first));
+    const list = [...ids.slice(at), ...ids.slice(0, at)];
+    await Promise.all(Array.from({ length: 4 }, async () => { while (list.length) { await this._light(list.shift()); await new Promise((r) => setTimeout(r, 30)); } }));
   }
 
   _place(car) {
@@ -55,7 +77,7 @@ export class Showroom {
 
   /** 表彰台。ids は1位から順、mine は自分の順位(1〜3以外なら台の上にいない) */
   async podium(ids, mine) {
-    this.mode = 'podium'; this.want = null; this.time = 0;
+    this.mode = 'podium'; this.want = null; this.car = null; this.time = 0;
     this.disc.visible = this.turn.visible = false;
     this.stand.clear();
     const cars = await Promise.all(ids.slice(0, 3).map((id) => loadCar(id, FINE)));
@@ -94,7 +116,7 @@ export class Showroom {
     this.time += dt;
     const t = this.time, c = this.camera, aspect = width / height, tall = aspect < 1;
     if (this.mode === 'car') {
-      this.turn.rotation.y = this.disc.rotation.y = 0.6 + t * 0.7;
+      this.turn.rotation.y = this.disc.rotation.y = 0.6 + (this.spin += dt * 0.7);
       this.pop = damp(this.pop ?? 1, 1, 9, dt);
       this.turn.scale.setScalar(0.75 + 0.25 * this.pop);
       if (this.car) animateCar(this.car, dt * 3, Math.sin(t * 1.3) * 0.5, t, 0.4);
@@ -136,14 +158,20 @@ export class Showroom {
 }
 const M = new Matrix4(), V = new Vector3(), S = new Vector3(), Q = new Quaternion(), E = new Euler();
 
+/** 展示室の背景。車の後ろが明るい、多角形を並べた壁 */
 function sky() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
-  const g = c.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 512);
-  k.addColorStop(0, '#2f8ff0'); k.addColorStop(0.55, '#8fd6ff'); k.addColorStop(1, '#eafaff');
-  g.fillStyle = k; g.fillRect(0, 0, 512, 512);
-  // 後ろに放射状の光
-  g.translate(360, 270); g.fillStyle = 'rgba(255,255,255,.13)';
-  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * 800, Math.sin(a) * 800); g.lineTo(Math.cos(a + 0.2) * 800, Math.sin(a + 0.2) * 800); g.fill(); }
+  const W = 1280, H = 720, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), cols = 16, rows = 9;
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const p = Array.from({ length: (cols + 1) * (rows + 1) }, (_, n) => { const i = n % (cols + 1), j = Math.floor(n / (cols + 1)), e = i && j && i < cols && j < rows ? 0.62 : 0; return [(i + (rnd() - 0.5) * e) * W / cols, (j + (rnd() - 0.5) * e) * H / rows]; });
+  const tri = (...v) => {
+    const x = (v[0][0] + v[1][0] + v[2][0]) / 3, y = (v[0][1] + v[1][1] + v[2][1]) / 3;
+    const k = Math.min(1, Math.hypot((x - W * 0.73) / (W * 0.62), (y - H * 0.4) / (H * 0.85))), l = 62 - 46 * k ** 0.75 + (rnd() - 0.5) * 6;
+    g.fillStyle = g.strokeStyle = `hsl(${212 + 16 * k + (rnd() - 0.5) * 6} ${72 - 8 * k}% ${l}%)`;
+    g.beginPath(); v.forEach((q) => g.lineTo(...q)); g.closePath(); g.fill(); g.stroke();
+  };
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = p[j * (cols + 1) + i], b = p[j * (cols + 1) + i + 1], d = p[(j + 1) * (cols + 1) + i], e = p[(j + 1) * (cols + 1) + i + 1]; if ((i + j) % 2) { tri(a, b, d); tri(b, e, d); } else { tri(a, b, e); tri(a, e, d); } }
   const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace;
   return t;
 }
@@ -151,7 +179,7 @@ function sky() {
 function digit(n) {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  g.font = '900 italic 230px "Arial Rounded MT Bold","Yu Gothic UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.font = '900 italic 230px "Game Title","Arial Rounded MT Bold","Yu Gothic UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   g.lineWidth = 30; g.strokeStyle = '#1b2a4a'; g.strokeText(n, 122, 140); g.fillStyle = '#fff'; g.fillText(n, 122, 140);
   const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace;
   return t;

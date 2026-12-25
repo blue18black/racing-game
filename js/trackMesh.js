@@ -6,7 +6,11 @@ import {
 } from 'three';
 import { EDGE_DROP, CURB_WIDTH } from './track.js';
 import { PROPS } from './props.js';
+import { FINE } from './models.js';
+import { atDetail, noise3 } from './shapes.js';
+import { Surfaces } from './surface.js';
 
+const AREA = FINE ? 85 : 140;                      // 飾りをまとめて描く区画の大きさ
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -48,13 +52,16 @@ export function buildTrackScene(scene, track, theme) {
 
   const L = theme.light;
   const sun = new DirectionalLight(L.sun, L.sunPower);
-  sun.position.set(...L.dir);
-  root.add(new HemisphereLight(L.sky, L.ground, L.ambient), sun);
+  castShadows(sun, track, L.dir);
+  root.add(new HemisphereLight(L.sky, L.ground, L.ambient), sun, sun.target);
+  const grass = [], surfaces = new Surfaces(), kind = theme.ground || 'grass';
 
-  root.add(makeSky(theme), makeRoad(track, theme), makeFence(track, theme));
+  root.add(makeSky(theme), makeRoad(track, theme, surfaces, kind), makeFence(track, theme));
   if (theme.sunDisc) root.add(makeSunDisc(theme));
-  const terrain = makeTerrain(track, theme, rand);
-  root.add(terrain.mesh, makeWater(track, theme));
+  const terrain = makeTerrain(track, theme, rand, surfaces.ground(kind));
+  root.add(terrain.mesh, makeWater(track, theme, surfaces));
+  if (kind === 'grass' || theme.tufts) grass.push(...surfaces.grass(tuftSpots(track, theme, terrain), FINE ? 45 : 70));
+  if (grass.length) root.add(...grass);
   root.add(makeStart(track, theme), makeSigns(track));
   if (theme.stars) root.add(makeStars(theme, rand));
   const aurora = theme.aurora && makeAurora();
@@ -64,12 +71,17 @@ export function buildTrackScene(scene, track, theme) {
   if (track.def.bridges) root.add(makePillars(track, theme, terrain));
   const panels = makePanels(track);
   root.add(panels.group);
-  const spinners = placeProps(root, track, theme, terrain, rand);
+  const lods = [], spinners = placeProps(root, track, theme, terrain, rand, lods);
 
   root.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   scene.add(root);
   for (const s of spinners) scene.add(s.mesh);
-  return { root, terrainHeight: terrain.heightAt, update: (time) => {
+  /** 近くは細かい形、遠くは軽い形にする。at がなければ全部細かくする */
+  const setDetail = (at) => { for (const l of lods) { const c = l.mesh.boundingSphere, d = at ? Math.hypot(c.center.x - at.x, c.center.z - at.z) - c.radius : 0; l.mesh.geometry = d < (l.mesh.geometry === l.near ? l.reach + 8 : l.reach) ? l.near : l.far; } };
+  const dispose = () => { surfaces.map.dispose(); for (const l of lods) { l.near.dispose(); l.far.dispose(); } };
+  return { root, terrainHeight: terrain.heightAt, setDetail, dispose, update: (time, camera) => {
+    surfaces.time.value = time % 3000;
+    if (camera) { const p = camera.position; setDetail(p); for (const m of grass) { const s = m.boundingSphere; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) - s.radius < (FINE ? 88 : 55); } }
     panels.update(time);
     if (aurora) aurora.material.uniforms.time.value = time;
     if (weather) weather.material.uniforms.time.value = time;
@@ -77,9 +89,42 @@ export function buildTrackScene(scene, track, theme) {
   } };
 }
 
+/** コース全体の影を、始める前に1回だけ描いておく */
+function castShadows(sun, track, dir) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < track.count; i++) { x0 = Math.min(x0, track.px[i]); x1 = Math.max(x1, track.px[i]); z0 = Math.min(z0, track.pz[i]); z1 = Math.max(z1, track.pz[i]); }
+  const r = Math.hypot(x1 - x0, z1 - z0) / 2 + 45, c = sun.shadow.camera, d = new Vector3(...dir).normalize().multiplyScalar(r + 120);
+  sun.target.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  sun.position.copy(sun.target.position).add(d);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(FINE ? 4096 : 2048);
+  Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 2 + 240 });
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.25; sun.shadow.radius = 1.6;
+}
+
+/** 道ばたに草を生やす場所 */
+function tuftSpots(track, theme, terrain) {
+  const rand = seededRandom(77), out = [], per = (theme.tufts ?? 1) * (FINE ? 11 : 2.5), low = new Color(theme.terrain.low), mid = new Color(theme.terrain.mid);
+  for (let s = 0; s < track.length; s += 1 / per) {
+    const side = rand() < 0.5 ? -1 : 1, p = track.pointAt(s), sh = (side < 0 ? track.shL : track.shR)[p.i];
+    if (track.bridge[p.i] || (side < 0 ? track.edgeL : track.edgeR)[p.i] === EDGE_DROP) continue;
+    if (noise3(p.x * 0.09, 0, p.z * 0.09) + rand() * 0.35 < 0.5) continue;                     // むらを作る
+    const out1 = rand() ** 1.7 * 19 + 0.3, q = track.pointAt(s, side * (p.hw + sh + out1));
+    if (track.locate && !freeOfRoad(track, q.x, q.z)) continue;
+    const y = terrain.heightAt(q.x, q.z);
+    if (y < theme.water.level + 1.6) continue;
+    out.push({ x: q.x, y: y - 0.04, z: q.z, size: 0.9 + rand() * 1.1, color: (theme.tuftColor ? new Color(theme.tuftColor) : low.clone().lerp(mid, 0.92)).multiplyScalar(0.82 + rand() * 0.34) });
+  }
+  return out;
+}
+function freeOfRoad(track, x, z) {
+  for (let i = 0; i < track.count; i += 2) { const dx = x - track.px[i], dz = z - track.pz[i], sh = dx * track.rx[i] + dz * track.rz[i] > 0 ? track.shR[i] : track.shL[i], r = track.hw[i] + sh + 0.15; if (dx * dx + dz * dz < r * r) return false; }
+  return true;
+}
+
 // ---------- 空と海 ----------
 function makeSky(theme) {
-  const g = new SphereGeometry(800, 24, 16);
+  const g = new SphereGeometry(800, 48, 40);
   const p = g.attributes.position, c = new Float32Array(p.count * 3);
   const top = new Color(theme.sky.top), mid = new Color(theme.sky.middle), hor = new Color(theme.sky.horizon), o = new Color();
   for (let i = 0; i < p.count; i++) {
@@ -187,22 +232,24 @@ function makePillars(track, theme, terrain) {
       c.forEach((p, k) => { const q = c[(k + 1) % 4]; b.quad([x + p[0], low, z + p[1]], [x + p[0], top, z + p[1]], [x + q[0], top, z + q[1]], [x + q[0], low, z + q[1]], theme.cliff); });
     }
   }
-  return new Mesh(b.build(), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  return cast(b.build(), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
 }
+function cast(geo, mat) { const m = new Mesh(geo, mat); m.castShadow = true; return m; }
 
-function makeWater(track, theme) {
-  const m = new Mesh(new CircleGeometry(1100, 32), new (theme.water.glow ? MeshBasicMaterial : MeshLambertMaterial)({ color: theme.water.color }));
+function makeWater(track, theme, surfaces) {
+  const m = new Mesh(new CircleGeometry(1100, 64), surfaces.water(theme));
+  m.receiveShadow = !theme.water.glow;
   m.rotation.x = -Math.PI / 2;
   m.position.set(track.px[0], theme.water.level, track.pz[0]);
   return m;
 }
 
 // ---------- 路面 ----------
-function makeRoad(track, theme) {
-  const b = new QuadBuilder();
+function makeRoad(track, theme, surfaces, kind) {
+  const b = new QuadBuilder(), soil = new QuadBuilder();
   const { count } = track;
   const at = (i, d, dy = 0) => [track.px[i] + track.rx[i] * d, track.py[i] + dy, track.pz[i] + track.rz[i] * d];
-  const strip = (i, j, a0, a1, b0, b1, color) => b.quad(at(i, a0), at(i, a1), at(j, b1), at(j, b0), color);
+  const strip = (i, j, a0, a1, b0, b1, color, to = b) => to.quad(at(i, a0), at(i, a1), at(j, b1), at(j, b0), color);
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % count;
     const h0 = track.hw[i], h1 = track.hw[j];
@@ -211,9 +258,9 @@ function makeRoad(track, theme) {
     for (const side of [-1, 1]) {
       const sh = side < 0 ? track.shL : track.shR;
       const drop = (side < 0 ? track.edgeL : track.edgeR)[i] === EDGE_DROP;
-      const pair = (o0, o1, i0, i1, color) => (side < 0
-        ? strip(i, j, -o0, -i0, -o1, -i1, color) : strip(i, j, i0, o0, i1, o1, color));
-      pair(h0 + sh[i], h1 + sh[j], h0 + CW, h1 + CW, off);
+      const pair = (o0, o1, i0, i1, color, to = b) => (side < 0
+        ? strip(i, j, -o0, -i0, -o1, -i1, color, to) : strip(i, j, i0, o0, i1, o1, color, to));
+      pair(h0 + sh[i], h1 + sh[j], h0 + CW, h1 + CW, off, soil);
       pair(h0 + CW, h1 + CW, h0, h1, curb);
       pair(h0, h1, h0 - LW, h1 - LW, theme.line);
       // 側面(崖)
@@ -234,7 +281,10 @@ function makeRoad(track, theme) {
       strip(i, j, dash, h0 - LW, dash, h1 - LW, road);
     } else strip(i, j, -h0 + LW, h0 - LW, -h1 + LW, h1 - LW, road);
   }
-  return new Mesh(b.build(), new MeshLambertMaterial({ vertexColors: true }));
+  const g = new Group(), road = new Mesh(b.build(), surfaces.road()), verge = new Mesh(soil.build(), surfaces.ground(kind));
+  for (const m of [road, verge]) m.receiveShadow = m.castShadow = true;
+  g.add(road, verge);
+  return g;
 }
 
 // ---------- 柵 ----------
@@ -265,11 +315,11 @@ function makeFence(track, theme) {
       }
     }
   }
-  return new Mesh(b.build(), new (theme.fence.glow ? MeshBasicMaterial : MeshLambertMaterial)({ vertexColors: true, side: DoubleSide }));
+  return cast(b.build(), new (theme.fence.glow ? MeshBasicMaterial : MeshLambertMaterial)({ vertexColors: true, side: DoubleSide }));
 }
 
 // ---------- 地形 ----------
-function makeTerrain(track, theme, rand) {
+function makeTerrain(track, theme, rand, material) {
   const CELL = 7, MARGIN = 150;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = 0; i < track.count; i++) {
@@ -289,7 +339,7 @@ function makeTerrain(track, theme, rand) {
   };
 
   const T = theme.terrain, sea = theme.water.level;
-  const H = new Float32Array(nx * nz);
+  const H = new Float32Array(nx * nz), away = new Float32Array(nx * nz);     // away = 道からの遠さ
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) {
       const x = x0 + ix * CELL, z = z0 + iz * CELL;
@@ -315,34 +365,43 @@ function makeTerrain(track, theme, rand) {
       if (dropSide) h += (sea - 4 - h) * (1 - smoothstep(45, 80, best));
       h = Math.min(h, cap);
       if (sink) h = Math.min(h, sea - 4);
-      H[iz * nx + ix] = h;
+      H[iz * nx + ix] = h; away[iz * nx + ix] = clamp01((best - 14) / 30);
     }
   }
 
-  const pos = new Float32Array(nx * nz * 3), colr = new Float32Array(nx * nz * 3), idx = [];
-  const low = new Color(T.low), midc = new Color(T.mid), high = new Color(T.high), c = new Color();
-  for (let iz = 0; iz < nz; iz++) {
-    for (let ix = 0; ix < nx; ix++) {
-      const n = iz * nx + ix, h = H[n];
-      pos.set([x0 + ix * CELL, h, z0 + iz * CELL], n * 3);
-      c.copy(low).lerp(midc, smoothstep(sea + 1, sea + 3.2, h)).lerp(high, smoothstep(5, 15, h) * 0.9);
-      c.multiplyScalar(0.94 + rand() * 0.1);
-      colr.set([c.r, c.g, c.b], n * 3);
-      if (ix < nx - 1 && iz < nz - 1) idx.push(n, n + nx, n + 1, n + 1, n + nx, n + nx + 1);
-    }
+  /** なめらかな高さ。まわりの4点からはみ出さないので、路面より上には出ない */
+  const curve = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  const heightAt = (x, z) => {
+    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / CELL)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / CELL));
+    const ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, at = (i, j) => H[Math.min(nz - 1, Math.max(0, iz + j)) * nx + Math.min(nx - 1, Math.max(0, ix + i))];
+    const row = (j) => curve(at(-1, j), at(0, j), at(1, j), at(2, j), u);
+    const h = curve(row(-1), row(0), row(1), row(2), v), n = iz * nx + ix, k = Math.min(away[n], away[n + 1], away[n + nx], away[n + nx + 1]);
+    const a = at(0, 0), b = at(1, 0), c = at(0, 1), d = at(1, 1), low = Math.min(a, b, c, d), high = Math.max(a, b, c, d);
+    return Math.min(high, Math.max(low, h)) + (k ? k * (noise(x / 6.3, z / 6.3) - 0.5) * T.hill * 0.07 : 0);
+  };
+
+  const SUB = FINE ? 3 : 2, step = CELL / SUB, mx = (nx - 1) * SUB + 1, mz = (nz - 1) * SUB + 1;
+  const pos = new Float32Array(mx * mz * 3), colr = new Float32Array(mx * mz * 3), idx = [];
+  const low = new Color(T.low), midc = new Color(T.mid), high = new Color(T.high), rock = new Color(theme.cliff), c = new Color();
+  for (let iz = 0; iz < mz; iz++) for (let ix = 0; ix < mx; ix++) { const x = x0 + ix * step, z = z0 + iz * step; pos.set([x, heightAt(x, z), z], (iz * mx + ix) * 3); }
+  const Y = (n) => pos[n * 3 + 1];
+  for (let iz = 0; iz < mz - 1; iz++) for (let ix = 0; ix < mx - 1; ix++) {
+    const n = iz * mx + ix;
+    if (Math.max(Y(n), Y(n + 1), Y(n + mx), Y(n + mx + 1)) > sea - 1) idx.push(n, n + mx, n + 1, n + 1, n + mx, n + mx + 1);       // 海の底は作らない
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
-  g.setAttribute('color', new BufferAttribute(colr, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const mesh = new Mesh(g, new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-
-  const heightAt = (x, z) => {
-    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / CELL)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / CELL));
-    const ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, n = iz * nx + ix;
-    return (H[n] * (1 - u) + H[n + 1] * u) * (1 - v) + (H[n + nx] * (1 - u) + H[n + nx + 1] * u) * v;
-  };
+  const nrm = g.attributes.normal;
+  for (let n = 0; n < mx * mz; n++) {
+    const h = Y(n);
+    c.copy(low).lerp(midc, smoothstep(sea + 1, sea + 3.2, h)).lerp(high, smoothstep(5, 15, h) * 0.9).lerp(rock, smoothstep(0.8, 0.62, nrm.getY(n)) * 0.85);       // 急な斜面は岩肌
+    colr.set([c.r, c.g, c.b], n * 3);
+  }
+  g.setAttribute('color', new BufferAttribute(colr, 3));
+  const mesh = new Mesh(g, material);
+  mesh.receiveShadow = true;
   return { mesh, heightAt };
 }
 
@@ -374,13 +433,13 @@ function makeStart(track, theme) {
     box(s * w, 7.3, 0, 1.4, 0.6, 1.4, 0xffc53d);
   }
   box(0, 8.6, 0, w * 2 + 2, 2.4, 0.7, board);
-  const gate = new Mesh(g.build(), new MeshLambertMaterial({ vertexColors: true }));
+  const gate = cast(g.build(), new MeshLambertMaterial({ vertexColors: true }));
   const banner = canvasTexture(1024, 128, (c) => {
     c.fillStyle = boardCss; c.fillRect(0, 0, 1024, 128);
     for (let i = 0; i < 4; i++) for (const x of [0, 1024 - 128]) for (let r = 0; r < 4; r++) {
       c.fillStyle = (i + r) & 1 ? '#fff' : '#1d2433'; c.fillRect(x + i * 32, r * 32, 32, 32);
     }
-    c.fillStyle = '#ffd93b'; c.font = '900 92px "Arial Rounded MT Bold","Hiragino Maru Gothic ProN",Arial,sans-serif';
+    c.fillStyle = '#ffd93b'; c.font = '900 92px "Game Title","Arial Rounded MT Bold","Hiragino Maru Gothic ProN",Arial,sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('POLYGON KART', 512, 70, 700);
   });
   const face = new PlaneGeometry(w * 2 + 1.8, 2.2);
@@ -490,7 +549,7 @@ function makePanels(track) {
 }
 
 // ---------- 飾りの配置 ----------
-function placeProps(root, track, theme, terrain, rand) {
+function placeProps(root, track, theme, terrain, rand, lods) {
   const spots = {};
   const add = (type, x, y, z, scale, rot) => (spots[type] ||= []).push({ x, y, z, scale, rot });
   const between = ([a, b]) => a + (b - a) * rand();
@@ -545,15 +604,16 @@ function placeProps(root, track, theme, terrain, rand) {
   }
 
   const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), c = new Color();
-  const shadows = [], spinners = [];
+  const spinners = [];
   for (const [type, list] of Object.entries(spots)) {
     const def = PROPS[type];
     const mat = type === 'cloud'
-      ? new MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud?.color ?? 0xffffff, emissive: theme.cloud?.glow ?? 0xc4dcf0, emissiveIntensity: 0.8 })
+      ? new MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud?.color ?? 0xffffff, emissive: theme.cloud?.glow ?? 0xc4dcf0, emissiveIntensity: 0.58 })
       : new MeshLambertMaterial({ vertexColors: true });
-    const geo = def.make(), lights = def.glow?.(), lightMat = lights && new MeshBasicMaterial({ vertexColors: true });
+    const far = atDetail(1, def.make), near = atDetail(2, def.make), sky = type === 'cloud';
+    const farGlow = def.glow && atDetail(1, def.glow, true), nearGlow = def.glow && atDetail(2, def.glow, true), lights = farGlow, lightMat = lights && new MeshBasicMaterial({ vertexColors: true });
     if (def.spin) {                                           // 回り続ける部分(観覧車の輪など)は、1つずつ別に動かす
-      const { at, axis, speed } = def.spin, spinGeo = def.spin.make();
+      const { at, axis, speed } = def.spin, spinGeo = atDetail(2, def.spin.make);
       for (const s of list) {
         const mesh = new Mesh(spinGeo, mat);
         const o = new Vector3(...at).multiplyScalar(s.scale).applyAxisAngle(up, s.rot);
@@ -566,40 +626,26 @@ function placeProps(root, track, theme, terrain, rand) {
     // 遠くの群れを描かずに済むよう、場所ごとに小分けにする
     const groups = new Map();
     for (const s of list) {
-      const key = type === 'cloud' ? 'all' : `${Math.floor(s.x / 130)},${Math.floor(s.z / 130)}`;
+      const key = type === 'cloud' ? 'all' : `${Math.floor(s.x / AREA)},${Math.floor(s.z / AREA)}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(s);
     }
     for (const items of groups.values()) {
-      const mesh = new InstancedMesh(geo, mat, items.length);
+      const mesh = new InstancedMesh(sky && FINE ? near : far, mat, items.length);
       items.forEach((s, i) => {
         m.compose(new Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), new Vector3(s.scale, s.scale, s.scale));
         mesh.setMatrixAt(i, m);
         if (def.colors) c.set(def.colors[(rand() * def.colors.length) | 0]);
         else c.setScalar(1 - def.tint + rand() * def.tint * 2);
         mesh.setColorAt(i, c);
-        if (def.shadow) shadows.push(s.x, s.y, s.z, def.shadow * s.scale);
       });
+      near.boundingSphere || near.computeBoundingSphere();
+      const reach = near.boundingSphere.radius > 14 ? 220 : FINE ? 55 : 12;                    // 大きな物は、遠くからでも細かく
       mesh.computeBoundingSphere();
+      if (!sky) { mesh.castShadow = mesh.receiveShadow = true; lods.push({ mesh, near, far, reach }); }
       root.add(mesh);
-      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); }
+      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); lods.push({ mesh: g, near: nearGlow, far: farGlow, reach }); }
     }
-  }
-  // 丸い影
-  const count = shadows.length / 4;
-  if (count) {
-    const g = new CircleGeometry(1, 10); g.rotateX(-Math.PI / 2);
-    const mesh = new InstancedMesh(g, new MeshBasicMaterial({ color: theme.shadow ?? 0x1d5a2c, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), count);
-    const nrm = new Vector3();
-    for (let i = 0; i < count; i++) {
-      const [x, y, z, r] = shadows.slice(i * 4, i * 4 + 4);
-      if (y < theme.water.level) { m.makeScale(0, 0, 0); mesh.setMatrixAt(i, m); continue; }
-      nrm.set(terrain.heightAt(x - 1.5, z) - terrain.heightAt(x + 1.5, z), 3, terrain.heightAt(x, z - 1.5) - terrain.heightAt(x, z + 1.5)).normalize();
-      m.compose(new Vector3(x, y + 0.28, z), q.setFromUnitVectors(up, nrm), new Vector3(r, 1, r));
-      mesh.setMatrixAt(i, m);
-    }
-    mesh.computeBoundingSphere();
-    root.add(mesh);
   }
   return spinners;
 }

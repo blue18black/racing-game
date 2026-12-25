@@ -62,46 +62,6 @@ export class ChaseCamera {
   }
 }
 
-/** タイトルの後ろで流す、レース中継のようなカメラ */
-export class DemoCamera {
-  constructor(camera) { this.camera = camera; this.look = new Vector3(); this.left = 0; this.shot = 0; }
-
-  _next(stage) {
-    const { track, race, views } = stage, e = race.order[Math.floor(Math.random() * Math.min(4, race.order.length))];
-    this.view = views[e.index];
-    this.kind = ['side', 'orbit', 'front', 'side', 'chase'][this.shot++ % 5];
-    this.left = this.kind === 'side' ? 7 : 5;
-    this.age = 0; this.sign = this.shot % 2 ? 1 : -1;
-    const p = track.pointAt(e.kart.loc.s + 45, 0), q = track.pointAt(e.kart.loc.s + 45, this.sign * (p.hw + 1.5));
-    this.fixed = [q.x, q.y + 2.2, q.z];
-    this.look.copy(this.view.pos);
-  }
-
-  update(dt, stage) {
-    if ((this.left -= dt) <= 0 || !stage.views.includes(this.view)) this._next(stage);
-    this.age += dt;
-    const p = this.view.pos, c = this.camera, L = this.view.halfL;
-    let fov = 50, x, y, z;
-    if (this.kind === 'side') {
-      [x, y, z] = this.fixed;
-      const d = Math.hypot(p.x - x, p.z - z);
-      fov = Math.max(24, Math.min(58, 1150 / d));
-      if (d > 60 && this.age > 3) this.left = 0;
-    } else {
-      const turn = this.kind === 'orbit' ? this.age * 0.35 * this.sign + 2 : this.kind === 'front' ? 2.7 * this.sign : 0.25 * this.sign;
-      const a = this.view.yaw + turn, d = 5 + L;
-      x = p.x - Math.sin(a) * d; z = p.z - Math.cos(a) * d; y = p.y + (this.kind === 'front' ? 1.4 : 2.4);
-      const g = stage.track.locate(x, z, this.view.kart.loc.i, (this.loc ||= {}));
-      if (!g.void) y = Math.max(y, g.y + 0.9);
-    }
-    c.position.set(x, y, z);
-    this.look.x += (p.x - this.look.x) * (1 - Math.exp(-14 * dt)); this.look.y += (p.y + 0.8 - this.look.y) * (1 - Math.exp(-8 * dt)); this.look.z += (p.z - this.look.z) * (1 - Math.exp(-14 * dt));
-    c.lookAt(this.kind === 'side' ? this.look : LOOK.set(p.x, p.y + 0.8, p.z));
-    if (Math.abs(c.fov - fov) > 0.05) { c.fov = fov; c.updateProjectionMatrix(); }
-  }
-}
-const LOOK = new Vector3();
-
 /** コース紹介。上空から全体を見せ、道の上を飛び、スタート位置の車を映す */
 export class IntroCamera {
   constructor(camera) { this.camera = camera; }

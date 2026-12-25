@@ -5,7 +5,7 @@ const TIPS = [
   'ドリフトをため続けると、火花が青からオレンジに変わって加速がのびる',
   'コインは10枚まで。1枚ごとに少しずつ速くなる',
   'アイテムを構えると、後ろからの攻撃を1回防げる',
-  'アイテムを構えたまま↓を押して離すと、後ろへ使える',
+  'アイテムを構えたままバックを押して離すと、後ろへ使える',
   'トリプルこうらが3つ回っている間は、どの向きの攻撃も防げる',
   '前の車の真後ろにつくと、スリップストリームで加速',
   'ジャンプ台から飛び出すときにジャンプ!着地で加速する',
@@ -23,12 +23,14 @@ function draw() {
 const paint = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 120))]);
 
 export const loading = {
-  start(steps, { title = '', car = null } = {}) {
+  start(steps, { title = '', car = null, photo = '' } = {}) {
     from = $('loading').classList.contains('real') ? 0 : 0.2;      // 起動時は、プログラム本体の分がもう終わっている
     total = steps; count = 0;
     $('loadTitle').textContent = title;
     $('loadTip').textContent = TIPS[tip++ % TIPS.length];
     if (car) $('loadCar').src = `models/thumbs/${car}.webp`;
+    if (photo) $('loading').style.setProperty('--photo', `url(${new URL(photo, document.baseURI)})`);
+    $('loading').classList.toggle('photo', !!photo);
     $('loading').classList.add('real');
     $('loading').classList.remove('done');
     draw();

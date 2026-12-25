@@ -178,29 +178,25 @@ export class Race {
     const C = CONFIG.collision, k = this.karts;
     for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) {
       const a = k[i], b = k[j];
-      if (a.rescue || b.rescue || a.flat || b.flat || Math.abs(a.y - b.y) > 1.4) continue;
-      let dx = b.x - a.x, dz = b.z - a.z;
-      const min = a.radius + b.radius;
-      if (Math.hypot(dx, dz) > min + a.reach + b.reach) continue;
-      // 前後に伸びた2台の、一番近い点どうしで判定する
-      const afx = Math.sin(a.yaw), afz = Math.cos(a.yaw), bfx = Math.sin(b.yaw), bfz = Math.cos(b.yaw);
-      let ta = 0, tb = 0;
-      for (let n = 0; n < 4; n++) {
-        ta = clamp((dx + bfx * tb) * afx + (dz + bfz * tb) * afz, -a.reach, a.reach);
-        tb = clamp((afx * ta - dx) * bfx + (afz * ta - dz) * bfz, -b.reach, b.reach);
+      if (a.rescue || b.rescue || a.flat || b.flat || (a.y > b.y ? a.y - b.y > b.tall : b.y - a.y > a.tall)) continue;
+      const cx = b.x - a.x, cz = b.z - a.z;
+      if (Math.hypot(cx, cz) > a.halfW + a.halfL + b.halfW + b.halfL) continue;
+      // 車体の箱どうし。重なりが一番浅い向きへ押し戻す。どれか1つの向きで離れていれば、当たっていない
+      const af = [Math.sin(a.yaw), Math.cos(a.yaw)], bf = [Math.sin(b.yaw), Math.cos(b.yaw)];
+      const spread = (k, f, n) => k.halfL * Math.abs(f[0] * n[0] + f[1] * n[1]) + k.halfW * Math.abs(f[1] * n[0] - f[0] * n[1]);
+      let over = Infinity, dx = 0, dz = 0;
+      for (const n of [af, [af[1], -af[0]], bf, [bf[1], -bf[0]]]) {
+        const gap = cx * n[0] + cz * n[1], deep = spread(a, af, n) + spread(b, bf, n) - Math.abs(gap), sign = gap < 0 ? -1 : 1;
+        if (deep < over) { over = deep; dx = n[0] * sign; dz = n[1] * sign; }
       }
-      const px = a.x + afx * ta, pz = a.z + afz * ta;
-      dx += bfx * tb - afx * ta; dz += bfz * tb - afz * ta;
-      const d = Math.hypot(dx, dz);
-      if (d >= min) continue;
-      if (d < 1e-3) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
+      if (over <= 0) continue;
       // 小さくなった車は、普通の大きさの車に踏まれてペタンコになる。踏んだ側はそのまま通り過ぎる
       if ((a.mini > 0) !== (b.mini > 0)) {
         const small = a.mini > 0 ? a : b;
         if (!small.mighty && small.hit('flat')) continue;
       }
       // 重い側ほど動かされない
-      const share = b.weight / (a.weight + b.weight), over = min - d;
+      const share = b.weight / (a.weight + b.weight);
       a.x -= dx * over * share; a.z -= dz * over * share;
       b.x += dx * over * (1 - share); b.z += dz * over * (1 - share);
       // 無敵の車に当たるとスピンする
@@ -210,7 +206,7 @@ export class Race {
       const push = closing * (1 + C.bounce) + C.kick;
       a.vx -= dx * push * share; a.vz -= dz * push * share;
       b.vx += dx * push * (1 - share); b.vz += dz * push * (1 - share);
-      const power = { power: closing, x: px + dx * a.radius, y: a.y + 0.5, z: pz + dz * a.radius };
+      const power = { power: closing, x: (a.x + b.x) / 2, y: a.y + 0.5, z: (a.z + b.z) / 2 };
       a.emit('bump', power); b.emit('bump', { ...power, quiet: true });
     }
   }

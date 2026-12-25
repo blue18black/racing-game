@@ -3,27 +3,29 @@ import { CONFIG } from './config.js';
 import { CUPS, courseDef, courseName, courseReady, cupOf } from './courses/index.js';
 import { formatTime } from './race.js';
 import { save } from './save.js';
-import { cupSvg, h, mapSvg, trophySvg, volumeButtons } from './ui.js';
+import { cupSvg, h, mapSvg, photoOf, trophySvg, volumeButtons } from './ui.js';
 
 const MODES = {
-  gp: { name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
-  time: { name: 'タイムアタック', text: 'ひとりで走って、最速タイムにいどむ' },
-  vs: { name: 'VSレース', text: '好きなコースで、CPU7台と1レース' },
+  gp: { color: '#ffc61a', name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
+  time: { color: '#35b4ff', name: 'タイムアタック', text: 'ひとりで走って、最速タイムにいどむ' },
+  vs: { color: '#ff5a4d', name: 'VSレース', text: '好きなコースで、CPU7台と1レース' },
 };
 const CLASSES = {
-  50: { name: '50cc', text: 'ゆっくり。はじめての人に' },
-  100: { name: '100cc', text: 'ちょうどいい速さ' },
-  150: { name: '150cc', text: 'とても速い。CPUも手ごわい' },
-  mirror: { name: 'ミラー', text: '150ccの速さで、左右が逆のコース' },
+  50: { color: '#43d17c', name: '50cc', text: 'ゆっくり。はじめての人に' },
+  100: { color: '#35b4ff', name: '100cc', text: 'ちょうどいい速さ' },
+  150: { color: '#ff5a4d', name: '150cc', text: 'とても速い。CPUも手ごわい' },
+  mirror: { color: '#b07bff', name: 'ミラー', text: '150ccの速さで、左右が逆のコース' },
 };
 const STATS = [['speed', '最高速'], ['accel', '加速'], ['weight', '重さ'], ['handling', '曲がりやすさ'], ['offroad', 'オフロード']];
 const MEDAL = ['', '金', '銀', '銅'];
 const carOf = (id) => CONFIG.cars.find((c) => c.id === id);
 const thumb = (id) => h('img', { src: `${CONFIG.modelDir}thumbs/${id}.webp`, alt: '', draggable: false, onerror: (e) => { e.target.style.visibility = 'hidden'; } });
+/** コースの写真のカード */
+const shot = (tag, id, label, props) => h(tag, props, h('img', { src: photoOf(courseReady(id) ? id : 'soyokaze', true), alt: '', draggable: false }), h('b', {}, label));
 const recordId = (id) => (courseReady(id) ? id : 'soyokaze');        // 代わりのコースで走ったタイムは、走ったコースに残す
 
 export class Flow {
-  /** app = { ui, showroom, demo(), look(), race(setup), skipIntro(), restart() } */
+  /** app = { ui, showroom, menu(), look(), race(setup), skipIntro(), restart() } */
   constructor(app) {
     this.app = app; this.ui = app.ui;
     const l = save.last;
@@ -35,37 +37,39 @@ export class Flow {
     this.gp = null; this.rivals = null;
   }
 
+  _sub() { return `${MODES[this.mode].name}  ${CLASSES[this.classId].name}`; }
   get mirror() { return this.classId === 'mirror'; }
 
   // ---------- レース前の画面 ----------
   title() {
     this.gp = null;
-    this.app.demo();
-    this.ui.open('title', {},
-      h('div.logo', { ariaLabel: 'ポリゴンカート' }, h('span', {}, 'ポリゴン'), h('b', {}, 'カート')),
-      h('button.press', { onclick: () => this.modeSelect() }, 'PRESS START'));
+    this.app.menu();
+    this.app.showroom.prepare(this.car);                             // マシン選択ですぐ出せるように、今のうちに用意する
+    this.ui.open('title', { art: true },
+      h('img.logo', { src: 'img/logo.webp', alt: 'ポリゴンカート' }),
+      h('button.press', { onclick: () => this.modeSelect() }, h('span', {}, 'PRESS START')));
   }
 
   modeSelect() {
-    this.app.demo();
-    const list = Object.entries(MODES).map(([id, m]) => h('button.big', { onclick: () => { this.mode = id; this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
-    this.ui.open('list modes', { title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
+    this.app.menu();
+    const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
+    this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
   }
 
   soundSelect() {
-    this.ui.open('list sound', { title: 'おとの大きさ', back: () => this.modeSelect() }, volumeButtons(), h('button.go', { onclick: () => this.modeSelect() }, 'おわる'));
+    this.ui.open('list sound', { art: true, title: 'おとの大きさ', back: () => this.modeSelect() }, volumeButtons(), h('button.go', { onclick: () => this.modeSelect() }, 'おわる'));
   }
 
   classSelect() {
-    this.app.demo();
+    this.app.menu();
     const ids = ['50', '100', '150', 'mirror'];
-    const list = ids.map((id) => {
+    const list = ids.map((id, i) => {
       const locked = id === 'mirror' && !save.mirrorOpen;
-      return h(`button.big${locked ? '.locked' : ''}`, { onclick: () => { this.classId = id; this.carSelect(); }, disabled: locked },
+      return h(`button.big${locked ? '.locked' : ''}`, { style: `--c:${CLASSES[id].color};--i:${i}`, onclick: () => { this.classId = id; this.carSelect(); }, disabled: locked },
         h('b', {}, CLASSES[id].name), h('small', {}, locked ? '150ccの全カップで優勝すると、えらべます' : CLASSES[id].text),
         this.mode === 'gp' && !locked && h('span.medals', { html: CUPS.map((c) => trophySvg(save.trophy(id, c.id))).join('') }));
     });
-    this.ui.open('list classes', { title: `${MODES[this.mode].name} ― クラスをえらぶ`, back: () => this.modeSelect(), focus: list[ids.indexOf(this.classId)] }, list);
+    this.ui.open('list classes', { art: true, sub: MODES[this.mode].name, title: 'クラスをえらぶ', back: () => this.modeSelect(), focus: list[ids.indexOf(this.classId)] }, list);
   }
 
   carSelect() {
@@ -86,20 +90,35 @@ export class Flow {
       b.dataset.id = c.id;
       return b;
     });
-    this.ui.open('cars', { title: 'マシンをえらぶ', back: () => this.classSelect(), focus: tiles.find((t) => t.dataset.id === this.car) },
+    this.ui.open('cars', { sub: this._sub(), title: 'マシンをえらぶ', back: () => this.classSelect(), focus: tiles.find((t) => t.dataset.id === this.car) },
       h('div.grid', {}, tiles), h('aside', {}, name, h('ul', {}, bars), h('button.go', { onclick: go, tabIndex: -1 }, 'けってい')));
     pick(this.car);
   }
 
+  /** 選んでいるコースの風景と名前を出す */
+  _view(now, id, label, extra) {
+    this.ui.scenery.show(courseReady(id) ? id : 'soyokaze', this.mirror);
+    now.replaceChildren(h('span.map', { html: mapSvg(courseDef(id, this.mirror)) }), h('div', {}, h('small', {}, ...extra), h('b', {}, label)));
+  }
+
   cupSelect() {
-    this.app.demo();
+    this.app.menu();
     this.gp = null;
-    const under = h('div.courses'), note = h('p.note', {}, '「じゅんび中」のコースは、できるまで「そよかぜ岬サーキット」を走ります');
+    const shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
     const look = (c) => {
-      this.cup = c.id;
-      note.style.visibility = c.courses.every(([id]) => courseReady(id)) ? 'hidden' : '';
-      under.replaceChildren(...c.courses.map(([id, label]) => h(`div${courseReady(id) ? '' : '.soon'}`, {},
-        h('span', { html: courseReady(id) ? mapSvg(courseDef(id, this.mirror)) : cupSvg(c.id, '#b9c6d8') }), h('b', {}, label), !courseReady(id) && h('small', {}, 'じゅんび中'))));
+      if (shots.dataset.cup === c.id) return;
+      this.cup = shots.dataset.cup = c.id;
+      const cards = c.courses.map(([id, label]) => shot('div.shot', id, label, {}));
+      shots.replaceChildren(...cards);
+      let at = 0;
+      const turn = () => {                                          // 4コースの風景を順番に見せる
+        const [id, label] = c.courses[at];
+        cards.forEach((el, i) => el.classList.toggle('on', i === at));
+        this._view(now, id, label, [h('em', {}, `${at + 1} / ${c.courses.length}`), courseReady(id) ? c.name : 'じゅんび中(そよかぜ岬サーキットを走ります)']);
+        at = (at + 1) % c.courses.length;
+      };
+      turn();
+      this.ui.scenery.every(3800, turn);
     };
     const cups = CUPS.map((c) => {
       const open = this.mode === 'gp' || c.courses.some(([id]) => courseReady(id));
@@ -107,20 +126,24 @@ export class Flow {
         h('span.icon', { html: cupSvg(c.id, c.color) }), h('b', {}, c.name), this.mode === 'gp' && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) }));
     });
     const at = CUPS.findIndex((c) => c.id === this.cup), first = cups[at].disabled ? cups.find((b) => !b.disabled) : cups[at];
-    this.ui.open('cups', { title: `${MODES[this.mode].name} ${CLASSES[this.classId].name} ― カップをえらぶ`, back: () => this.carSelect(), focus: first }, h('div.row', {}, cups), under,
-      this.mode === 'gp' && note);
+    this.ui.open('cups', { sub: this._sub(), title: 'カップをえらぶ', back: () => this.carSelect(), focus: first, scenery: true }, h('div.row', {}, cups), now, shots);
     look(CUPS[cups.indexOf(first)]);
   }
 
   courseSelect() {
-    this.app.demo();
-    const list = cupOf(this.cup).courses.map(([id, label]) => {
-      const ready = courseReady(id), best = this.mode === 'time' && ready ? save.best(this.classId, id) : null;
-      return h('button.course', { disabled: !ready, onclick: () => { this.course = id; this.play(); } },
-        h('span', { html: ready ? mapSvg(courseDef(id, this.mirror)) : cupSvg(this.cup, '#b9c6d8') }), h('b', {}, label),
-        h('small', {}, !ready ? 'じゅんび中' : this.mode === 'time' ? `ベスト ${best ? formatTime(best.total) : '--:--.---'}` : '3周'));
+    this.app.menu();
+    const cup = cupOf(this.cup), now = h('div.now');
+    const look = (id, label) => {
+      const best = this.mode === 'time' ? save.best(this.classId, id) : null;
+      this._view(now, id, label, [h('em', {}, cup.name), this.mode === 'time' ? `ベスト ${best ? formatTime(best.total) : '--:--.---'}` : '3周']);
+    };
+    const list = cup.courses.map(([id, label]) => {
+      const ready = courseReady(id);
+      return shot(`button.shot${this.mirror ? '.flip' : ''}`, id, ready ? label : 'じゅんび中', { disabled: !ready, onfocus: () => look(id, label), onclick: () => { this.course = id; this.play(); } });
     });
-    this.ui.open('courseList', { title: `${cupOf(this.cup).name} ― コースをえらぶ`, back: () => this.cupSelect(), focus: list.find((b) => !b.disabled) }, h('div.row', {}, list));
+    const at = Math.max(0, cup.courses.findIndex(([id]) => id === this.course && courseReady(id)));
+    this.ui.open('courseList', { sub: this._sub(), title: 'コースをえらぶ', back: () => this.cupSelect(), focus: list[at], scenery: true }, now, h('div.shots', {}, list));
+    look(...cup.courses[at]);
   }
 
   // ---------- レース ----------
@@ -137,9 +160,9 @@ export class Flow {
     const best = solo ? save.best(this.classId, recordId(course)) : null;
     this.app.race({
       def: courseDef(course, this.mirror), classId: this.mirror ? '150' : this.classId, cars: solo ? [this.car] : [this.car, ...this.rivals],
-      options: { solo, grid: this.gp?.order || undefined }, best: solo ? best?.total ?? 0 : null, canRestart: !this.gp, title: courseName(course),
+      options: { solo, grid: this.gp?.order || undefined }, best: solo ? best?.total ?? 0 : null, canRestart: !this.gp, title: courseName(course), photo: photoOf(recordId(course)),
       intro: () => this.ui.open('intro', { wait: 0.3 }, h('button.skip', { onclick: () => this.app.skipIntro(), ariaLabel: 'スキップ' }),
-        h('div.banner', {}, h('small', {}, this.gp ? `${cup.name}  ${this.gp.round + 1} / ${cup.courses.length}` : MODES[this.mode].name), h('b', {}, courseName(course)), h('small', {}, `${CLASSES[this.classId].name}${courseReady(course) ? '' : ' ・ じゅんび中のため、そよかぜ岬サーキットを走ります'}`))),
+        h('div.banner', {}, h('span.map', { html: mapSvg(courseDef(course, this.mirror)) }), h('div', {}, h('small', {}, this.gp ? `${cup.name}  ${this.gp.round + 1} / ${cup.courses.length}` : MODES[this.mode].name), h('b', {}, courseName(course)), h('small', {}, `${CLASSES[this.classId].name}${courseReady(course) ? '' : ' ・ じゅんび中のため、そよかぜ岬サーキットを走ります'}`)))),
     });
   }
 

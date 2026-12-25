@@ -252,8 +252,7 @@ export class ItemsView {
       const v = Math.hypot(s.vx, s.vz);
       if (s.type === 'banana') size *= 0.85 * (1 + Math.sin(time * 9 + s.age) * 0.03);
       if ((s.type === 'green' || s.type === 'red') && !s.held && !s.still) yaw = s.age * 13;
-      if (s.type === 'star' || s.type === 'mushroom') { yaw = time * 2.5; if (s.still) y += 0.25 + Math.sin(time * 4) * 0.12; }
-      if (s.type === 'blue') { yaw = time * 11; size = 1.3; if (s.dive) rz = Math.sin(time * 20) * 0.1; }
+      if (s.type === 'blue') { yaw = time * (s.phase === 'drop' ? 20 : 11); size = 1.3; if (s.phase === 'hover') y += Math.sin(time * 9) * 0.07; if (s.phase === 'drop') rx = 0.35; }
       if (s.type === 'bomb' && !s.held && !s.still) size *= 1 + Math.max(0, Math.sin(s.age * s.age * 9)) * 0.16;
       this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size);
       const ground = s.held || s.loc.y === undefined ? y : s.loc.y;

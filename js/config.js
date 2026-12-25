@@ -169,11 +169,13 @@ export const CONFIG = {
     greenSpeed: 46, shellBounces: 3,     // ミドリこうらは、この回数だけ壁に当たると壊れる(アカは1回)
     redSpeed: 42, redTurn: 3.2,
     blueSpeed: 58, blueRadius: 5,
-    blueRise: 0.45, blueWait: 0.55, blueHeight: 2.4,      // 1位の真上へ上がる時間、止まる時間、高さ
+    blueRise: 0.4, blueWait: 0.75, blueHeight: 2.3,       // 1位の真上に着くまでの時間、頭の上を飛ぶ時間、高さ
+    blueLift: 0.3, blueLiftHeight: 0.8, blueDrop: 0.28,   // 落ちる前に少し上がる時間と高さ、落ちるのにかかる時間
+    blueDodge: 0.06,        // 落ち始めのこの秒数前から当たるまでの間にキノコを使うと、よけられる
     orbitSpeed: 4.2,        // トリプルのこうら・バナナが車の周りを回る速さ(1秒の角度)
     squidTime: 1.05,        // イカが現れてからスミを吐くまで
-    bananaThrow: 21, bananaRise: 15,   // バナナを前へ投げる勢いと、上へ投げる勢い
-    bombThrow: 15, bombFuse: 2.3, bombRadius: 7.5,
+    throwSpeed: 24, throwRise: 17.5,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
+    bombFuse: 2.7, bombRadius: 7.5,
     shotLife: 12, bananaLife: 60,
 
     // 出やすさ。左が1位、右が8位

@@ -1,27 +1,7 @@
-// 飾りの形。すべてコードで作る低ポリゴンで、同じ種類はまとめて1回で描画する。
-import {
-  BoxGeometry, ConeGeometry, CylinderGeometry, SphereGeometry, IcosahedronGeometry, DodecahedronGeometry,
-  BufferAttribute, Color, Matrix4, Euler, Quaternion, Vector3,
-} from 'three';
-import { CircleGeometry, PlaneGeometry, TorusGeometry } from 'three';
+// 飾りの形。ここには大まかな形だけを書き、shapes.js が近く用と遠く用の細かい形にする。同じ種類はまとめて1回で描画する。
+import { BoxGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, DodecahedronGeometry, IcosahedronGeometry, PlaneGeometry, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-
-const col = new Color();
-
-/** 形に色と位置をつける */
-export function part(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  g.applyMatrix4(new Matrix4().compose(
-    new Vector3(...pos), new Quaternion().setFromEuler(new Euler(...rot)), new Vector3(...scale)));
-  g.computeVertexNormals();
-  g.deleteAttribute('uv');
-  const n = g.attributes.position.count;
-  const c = new Float32Array(n * 3);
-  col.set(color);
-  for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
-  g.setAttribute('color', new BufferAttribute(c, 3));
-  return g;
-}
+import { cragPart, mountain, part } from './shapes.js';
 
 const merge = (...parts) => mergeGeometries(parts);
 const cyl = (a, b, h, n = 7) => new CylinderGeometry(a, b, h, n);
@@ -372,7 +352,7 @@ export const PROPS = {
   },
   peak: {
     radius: 24, shadow: 0, tint: 0.03,
-    make: () => merge(part(new ConeGeometry(27, 40, 7), 0x8ba3c4, [0, 16, 0]), part(new ConeGeometry(14.6, 21, 7), 0xffffff, [0, 26.6, 0]), part(new ConeGeometry(18, 26, 6), 0x7f98bb, [17, 9, 7], [0, 0.5, 0]), part(new ConeGeometry(9.4, 13, 6), 0xf6faff, [17, 16.1, 7], [0, 0.5, 0])),
+    make: () => merge(mountain(29, 40, 0x8ba3c4, 0xffffff, [0, -4, 0], 3), mountain(19, 27, 0x7f98bb, 0xf6faff, [17, -4, 7], 11, 0.5)),
   },
 
   // ---------- 夜の都市 ----------
@@ -429,7 +409,7 @@ export const PROPS = {
   volcano: {
     radius: 38, shadow: 0, tint: 0,
     make: () => {
-      const p = [part(new CylinderGeometry(11, 42, 46, 13, 4), 0x5f3f40, [0, 18, 0]), part(cyl(12.4, 13, 3, 13), 0x4a3034, [0, 41, 0])];
+      const p = [cragPart(11, 42, 46, 0x5f3f40, [0, 18, 0], 5, 0.06), part(cyl(12.4, 13, 3, 13), 0x4a3034, [0, 41, 0])];
       for (let i = 0; i < 7; i++) p.push(part(new ConeGeometry(5, 13, 5), 0x553638, [Math.cos(i * 0.9 + 0.3) * 33, 2, Math.sin(i * 0.9 + 0.3) * 33]));
       return merge(...p);
     },

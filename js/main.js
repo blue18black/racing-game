@@ -1,10 +1,10 @@
 // 起動と毎フレームの処理。画面の流れは flow.js、レース場は stage.js。
-import { WebGLRenderer } from 'three';
+import { PCFShadowMap, WebGLRenderer } from 'three';
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
 import { COURSES, courseDef } from './courses/index.js';
 import { Input } from './input.js';
-import { ChaseCamera, DemoCamera, IntroCamera } from './camera.js';
+import { ChaseCamera, IntroCamera } from './camera.js';
 import { formatTime } from './race.js';
 import { Hud } from './hud.js';
 import { ITEM_FILES, loadItemModels } from './itemModels.js';
@@ -27,6 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function boot() {
   const debug = params.get('debug');
   const renderer = new WebGLRenderer({ canvas: $('view'), antialias: G.antialias, powerPreference: 'high-performance', alpha: debug === 'thumbs' });
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   if (debug === 'models' || debug === 'thumbs') {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     document.body.classList.add('viewer');
@@ -37,23 +38,24 @@ async function boot() {
   const free = ['car', 'cc', 'course', 'cpu', 'mirror'].some((k) => params.has(k)) || (debug !== null && debug !== 'menu');
   const pick = (table, key, fallback) => (Object.hasOwn(table, key ?? '') ? key : fallback);
   const some = (list, n) => list.map((c) => c.id).sort(() => Math.random() - 0.5).slice(0, n);
-  let firstCars;                                               // 最初に走る車。起動時はデモ走行の8台
+  let firstCars;                                               // 最初に走る車。メニューから始めるときは、まだ要らない
   if (free) {
     const car = pick(Object.fromEntries(CONFIG.cars.map((c) => [c.id, c])), params.get('car'), CONFIG.race.defaultCar);
     const count = Math.max(0, Math.min(CONFIG.cars.length - 1, Number(params.get('cpu') ?? CONFIG.cpu.count) || 0));
     firstCars = [car, ...some(CONFIG.cars.filter((c) => c.id !== car), count)];
-  } else firstCars = some(CONFIG.cars, CONFIG.cpu.count + 1);
+  } else firstCars = [];
 
   // アイテムと車を同時に取りに行く
   const WARM = 2;                                              // 描画の準備の段数
   let ready = firstCars.length;                                // 起動時に数え終わっている車の数
-  loading.start(ITEM_FILES + ready + BUILD + WARM, { title: 'よみこみ中…' });
-  await Promise.all([loadItemModels(renderer, () => loading.tick()), ...firstCars.map((id, i) => preloadCar(id, free && FINE && i === 0).then(() => loading.tick()))]);
+  loading.start(ITEM_FILES + ready + (free ? BUILD + WARM : 0));
+  const fonts = Promise.all(['Game Title', 'Game Text'].map((f) => document.fonts.load(`900 20px "${f}"`, 'GOゴ1'))).catch(() => {});
+  await Promise.all([Promise.race([fonts, wait(4000)]), loadItemModels(renderer, () => loading.tick()), ...firstCars.map((id, i) => preloadCar(id, free && FINE && i === 0).then(() => loading.tick()))]);
   const input = new Input(), chase = new ChaseCamera(), hud = new Hud(makeIcons(renderer)), ui = new Ui(), showroom = new Showroom();
-  const camera = chase.camera, demoCamera = new DemoCamera(camera), introCamera = new IntroCamera(camera);
+  const camera = chase.camera, introCamera = new IntroCamera(camera);
 
-  // where: いま画面に映しているもの。demo=CPUのデモ走行、show=展示室と表彰台、intro=コース紹介、race=レース
-  let where = '', stage = null, race = null, setup = null, paused = false, overTimer = 0, busy = false, booted = false, acc = 0, time = 0, loadId = 0;
+  // where: いま画面に映しているもの。menu=絵だけのメニュー、show=展示室と表彰台、intro=コース紹介、race=レース
+  let where = '', stage = null, race = null, setup = null, paused = false, overTimer = 0, busy = false, acc = 0, time = 0, loadId = 0;
   const game = { renderer, input, chase, ui, showroom, restart, get where() { return where; } };
 
   function enter(next) {
@@ -82,10 +84,9 @@ async function boot() {
     return true;
   }
   /** 読み込み画面で隠す。出そろってから重い処理を始める */
-  async function cover(cars, title, car) {
+  async function cover(cars, title, car, photo) {
     busy = true;
-    if (!booted) { booted = true; return; }                    // 起動時は、もう出ている
-    loading.start(cars + BUILD + WARM, { title, car });
+    loading.start(cars + BUILD + WARM, { title, car, photo });
     await wait(300);
   }
   const uncover = () => { busy = false; loading.finish(); };
@@ -99,19 +100,11 @@ async function boot() {
   // ---------- flow.js から呼ばれる ----------
   const app = {
     ui, showroom,
-    async demo() {
-      if (where === 'demo') return;
-      enter('demo');
+    /** メニュー画面。後ろは絵と写真だけで、3Dは描かない */
+    menu() {
+      if (where === 'menu') return;
+      enter('menu');
       audio.music('menu');
-      if (!stage || stage.karts.length <= CONFIG.cpu.count) {
-        const all = booted ? some(CONFIG.cars, CONFIG.cpu.count + 1) : firstCars;
-        await cover(all.length, 'よみこみ中…', all[0]);
-        if (!await build(courseDef(CONFIG.race.defaultCourse), CONFIG.race.defaultClass, all, false)) return;
-        uncover();
-        if (where !== 'demo') return;
-      }
-      if (!race?.demo || race !== stage.race) begin({ demo: true });
-      demoCamera.left = 0;
     },
     look(kind) { enter('show'); audio.music(kind === 'podium' ? 'podium' : 'menu'); },
     /** レースを始める。setup = { def, classId, cars, options, best, intro, canRestart } */
@@ -120,7 +113,7 @@ async function boot() {
       ui.close();
       enter('intro');
       audio.music(null);
-      await cover(s.cars.length, s.title, s.cars[0]);
+      await cover(s.cars.length, s.title, s.cars[0], s.photo);
       audio.prepare(THEMES[s.def.theme].song);
       if (!await build(s.def, s.classId, s.cars, FINE)) return;
       begin(s.options);
@@ -249,7 +242,7 @@ async function boot() {
       renderer.render(showroom.scene, showroom.camera);
       return;
     }
-    if (!stage || !race) return;
+    if (where === 'menu' || !stage || !race) return;
     if (!paused) {
       time += dt;
       if (where !== 'intro') { acc += dt; while (acc >= STEP) { stepOnce(state); acc -= STEP; } }
@@ -260,7 +253,6 @@ async function boot() {
       if (stage.party.popped) audio.sfx('firework');
       if (stage.splashed && racing) audio.sfx('splash');
       if (racing) { chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
-      else if (where === 'demo') demoCamera.update(dt, stage);
       else if (introCamera.update(dt)) app.skipIntro();
     }
     renderer.render(stage.scene, camera);
@@ -282,7 +274,7 @@ async function boot() {
     restart();
     if (debug === 'tune') startTuning(stage.karts, classId);
     uncover();
-  } else flow.title();
+  } else { flow.title(); loading.finish(); }
   renderer.setAnimationLoop(frame);
   audio.prepare(free ? THEMES[stage.def.theme].song : null);
 }

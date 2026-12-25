@@ -1,5 +1,6 @@
 // コースの見た目と曲の設定。色と地形をテーマごとにまとめる。
-// shadow=飾りの影の色 cloud=雲の色 sunDisc=空に見える太陽 gate=スタートの門の色(柱2色、看板)
+// shadow=車の影の色 cloud=雲の色 sunDisc=空に見える太陽 gate=スタートの門の色(柱2色、看板)
+// ground=地面の質感(書かなければ草。sand / snow / rock) tufts=道ばたの草の量 tuftColor=草の色
 // weather=空を舞うもの(snow / petal / ember / sand) aurora=オーロラ lowClouds=足元に広がる雲の数 stars=星の数 glow=暗い所でも光って見える
 export const THEMES = {
   meadow: {
@@ -19,6 +20,7 @@ export const THEMES = {
     clouds: 26,
   },
   harbour: {
+    ground: 'sand', tufts: 0.35, tuftColor: 0x9db06a,
     song: 'harbour',
     sky: { top: 0x1f7fe6, middle: 0x63c3ff, horizon: 0xe9fbff },
     fog: { color: 0xd3f1ff, near: 180, far: 640 },
@@ -56,6 +58,7 @@ export const THEMES = {
     gate: [0xff5f8f, 0xfff3dd, 0x5a4fb8],
   },
   snow: {
+    ground: 'snow',
     song: 'snow',
     sky: { top: 0x4f93dc, middle: 0xa6d3f5, horizon: 0xf3f9ff },
     fog: { color: 0xe3f0fb, near: 130, far: 560 },
@@ -75,6 +78,7 @@ export const THEMES = {
     weather: 'snow',
   },
   neon: {
+    ground: 'rock',
     lamps: true,
     song: 'neon',
     sky: { top: 0x0b0f33, middle: 0x2a1f66, horizon: 0x7a3f9c },
@@ -113,6 +117,7 @@ export const THEMES = {
     weather: 'petal',
   },
   volcano: {
+    ground: 'rock',
     song: 'volcano',
     sky: { top: 0x2a1226, middle: 0x7a2a2a, horizon: 0xff8a3d },
     fog: { color: 0x9a3f2c, near: 160, far: 600 },
@@ -151,6 +156,7 @@ export const THEMES = {
     gate: [0xff7f6e, 0xfff4ea, 0x4a5fb0],
   },
   ruins: {
+    ground: 'sand', tufts: 0.3, tuftColor: 0xb99a4c,
     song: 'ruins',
     sky: { top: 0xb98a52, middle: 0xd9a765, horizon: 0xf0cd90 },
     fog: { color: 0xe6bb7a, near: 30, far: 230 },
@@ -170,6 +176,7 @@ export const THEMES = {
     weather: 'sand',
   },
   aurora: {
+    ground: 'snow',
     lamps: true,
     song: 'aurora',
     sky: { top: 0x081233, middle: 0x15305f, horizon: 0x3f7f9c },
@@ -190,6 +197,7 @@ export const THEMES = {
     weather: 'snow',
   },
   cloud: {
+    ground: 'snow',
     song: 'sky',
     sky: { top: 0x2f7fe8, middle: 0x7fc6ff, horizon: 0xf4fbff },
     fog: { color: 0xe6f5ff, near: 200, far: 680 },
@@ -247,6 +255,7 @@ export const THEMES = {
     gate: [0xffd23f, 0xff5f9f, 0x5a1f9a],
   },
   castle: {
+    ground: 'rock',
     lamps: true,
     song: 'castle',
     sky: { top: 0x12081a, middle: 0x3f1424, horizon: 0xc94a26 },
@@ -267,6 +276,7 @@ export const THEMES = {
     weather: 'ember',
   },
   corridor: {
+    ground: 'snow',
     song: 'corridor',
     sky: { top: 0x1f2a7a, middle: 0x7a5fc0, horizon: 0xffc8a0 },
     fog: { color: 0xd8a8c8, near: 200, far: 700 },
@@ -286,6 +296,7 @@ export const THEMES = {
     gate: [0xd8a030, 0xfff8ec, 0x4a3a9a],
   },
   desert: {
+    ground: 'sand', tufts: 0.3, tuftColor: 0xa8a64e,
     song: 'desert',
     sky: { top: 0x2a8fe0, middle: 0x8fd6f0, horizon: 0xfff0c9 },
     fog: { color: 0xfbe6bd, near: 170, far: 620 },

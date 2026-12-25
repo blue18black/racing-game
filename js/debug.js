@@ -37,7 +37,7 @@ export async function runModelViewer(renderer, onReady) {
     return { car, g, el };
   });
   const help = document.createElement('p');
-  help.textContent = '赤い矢印が車の正面。オレンジの枠が当たり判定の大きさ(実寸)。ドラッグで回転、ホイールで拡大。ずれは config.js の yawDeg / scale / y で直します。';
+  help.textContent = '赤い矢印が車の正面。オレンジの枠が当たり判定(車体と同じ大きさ)。ドラッグで回転、ホイールで拡大。ずれは config.js の yawDeg / scale / y で直します。';
   labels.append(help);
 
   const camera = new PerspectiveCamera(40, 1, 0.1, 200);

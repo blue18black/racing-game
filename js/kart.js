@@ -20,13 +20,16 @@ export class Kart {
     this.placeAt(-8, 0);
   }
 
-  /** 当たり判定。前後に伸びたカプセル形(幅の丸を全長ぶん引き伸ばした形) */
-  setSize(width, length) {
-    this.fullRadius = Math.max(0.5, width / 2);
-    this.fullReach = Math.max(0, length / 2 - this.fullRadius);
+  /** 当たり判定。見た目の幅、長さ、高さと同じ大きさの箱 */
+  setSize(width, length, height = 1.6) {
+    this.full = [width / 2, length / 2, height];
     this._scale(1);
   }
-  _scale(k) { this.radius = Math.max(0.4, this.fullRadius * k); this.reach = this.fullReach * k; }
+  _scale(k) {
+    this.size = k;
+    [this.halfW, this.halfL, this.tall] = this.full.map((v) => v * k);
+    this.radius = this.halfW; this.reach = Math.max(0, this.halfL - this.halfW);       // 車のまわりを回る物の輪や、車間を測るとき用
+  }
 
   /** アイテムの効果とコインを、レース開始の状態に戻す */
   resetItems() {
@@ -94,7 +97,7 @@ export class Kart {
   step(dt, input) {
     this.savePrev();
     for (const t of ['star', 'ink', 'guard']) if (this[t] > 0) this[t] -= dt;
-    if (this.mini > 0) { this.mini -= dt; this._scale(this.mini > 0 ? I.miniScale : 1); } else if (this.radius < this.fullRadius) this._scale(1);
+    if (this.mini > 0) { this.mini -= dt; this._scale(this.mini > 0 ? I.miniScale : 1); } else if (this.size < 1) this._scale(1);
     if (this.rescue) { this._rescueStep(dt); return; }
     if (this.bullet > 0) { this._bulletStep(dt); return; }
 
@@ -299,7 +302,7 @@ export class Kart {
     if (l.edge !== 0) return;
     const side = Math.sign(l.d);
     // 斜めを向いているほど、車の角が外へ出る
-    const extent = this.radius + this.reach * Math.abs(Math.sin(this.yaw) * l.rx + Math.cos(this.yaw) * l.rz);
+    const lean = Math.abs(Math.sin(this.yaw) * l.rx + Math.cos(this.yaw) * l.rz), extent = this.halfL * lean + this.halfW * Math.sqrt(Math.max(0, 1 - lean * lean));
     const limit = Math.max(l.hw * 0.5, l.limit - extent);
     const over = Math.abs(l.d) - limit;
     if (over <= 0) return;

@@ -34,7 +34,8 @@ export class Stage {
     this.party = new Party(this.particles, this.shards);
     this.itemsView = new ItemsView(scene, this);
     this.karts = cars.map((c) => new Kart(this.track, c.cfg, classId));
-    this.karts.forEach((k, i) => k.setSize(cars[i].size.x, cars[i].size.z));
+    this.karts.forEach((k, i) => k.setSize(cars[i].size.x, cars[i].size.z, cars[i].size.y + (cars[i].cfg.hover || 0)));
+    for (const c of cars) c.root.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
     this.views = this.karts.map((k, i) => new KartView(scene, k, cars[i], this, theme));
   }
 
@@ -65,7 +66,7 @@ export class Stage {
     this.skids.update(dt);
     this.shards.update(dt);
     this.lines.update(dt, boost, aspect);
-    this.world.update(time);
+    this.world.update(time, camera);
   }
 
   /** 隠れている物(アイテムやロケットなど)も一度描いて、レース中に描画の準備で止まらないようにする */
@@ -75,14 +76,18 @@ export class Stage {
       if (!o.visible) { hidden.push(o); o.visible = true; }
       if (o.isInstancedMesh && o.count === 0) { counts.push(o); o.count = 1; }
     });
+    this.world.setDetail(null);
+    renderer.shadowMap.needsUpdate = true;                             // 動かない影は、ここで1回だけ描く
     renderer.render(this.scene, camera);
+    this.world.setDetail(camera.position);
     for (const o of hidden) o.visible = false;
     for (const o of counts) o.count = 0;
   }
 
   dispose() {
+    this.world.dispose();
     this.scene.traverse((o) => {
-      if (o.isInstancedMesh) o.dispose();
+      if (o.isInstancedMesh || o.isLight) o.dispose();
       o.geometry?.dispose();
       for (const m of [o.material].flat()) {
         if (!m || m === itemMaterial) continue;                        // アイテムの素材は次のレースでも使う

@@ -9,14 +9,21 @@
 <script type="importmap">
 { "imports": { "three": "./js/vendor/three.module.min.js", "three/addons/": "./js/vendor/addons/" } }
 </script>
+<link rel="preload" href="fonts/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="js/vendor/three.module.min.js">
 <link rel="modulepreload" href="js/vendor/three.core.min.js">
 <style>
-  :root { --ink:#1b2a4a; --yellow:#ffd93b; --red:#ff4b4b; --blue:#2f6bff;
+  /* 見出しと数字は Game Title、文章は Game Text。太さは1種類なので、どの太さの指定でも同じ字を使う */
+  @font-face { font-family:"Game Title"; font-weight:100 900; src:url(fonts/title.woff2) format("woff2"); font-display:swap; }
+  @font-face { font-family:"Game Text"; font-weight:100 900; src:url(fonts/text.woff2) format("woff2"); font-display:swap; }
+  :root { --ink:#141f42; --night:#0b1533; --glass:rgba(11,20,50,.8); --gold:linear-gradient(#ffe25a,#ffbf1f); --yellow:#ffd93b; --red:#ff4b4b; --blue:#2f6bff;
     --safe-l:max(18px,env(safe-area-inset-left)); --safe-r:max(18px,env(safe-area-inset-right)); --safe-b:max(16px,env(safe-area-inset-bottom)); }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; overflow:hidden; overscroll-behavior:none; background:#7cc8ff; color:#fff; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
-    font-family:"Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Arial Rounded MT Bold","Yu Gothic UI","Meiryo",sans-serif; font-weight:900; }
+    font-family:var(--text); font-weight:900; }
+  h1, h2, .stat, #message, #wrongWay, #loadTitle, #loadText { font-family:var(--title); font-weight:900; }
+  :root { --text:"Game Text","Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Arial Rounded MT Bold","Yu Gothic UI","Meiryo",sans-serif; --title:"Game Title",var(--text); }
   #view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   [hidden] { display:none !important; }
   .outline { -webkit-text-stroke:7px var(--ink); paint-order:stroke fill; }
@@ -36,15 +43,15 @@
   #coinBox::before { content:""; display:inline-block; width:1.15em; height:1.15em; margin:-.2em .12em -.25em 0; background:var(--coin) center/contain no-repeat; }
   #coinBox.max { color:var(--yellow); } #coinBox.up { animation:bump .25s; } #coinBox.down { animation:drop .5s; }
   @keyframes drop { 20%,60% { transform:translateX(-6px); color:var(--red); } 40%,80% { transform:translateX(6px); color:var(--red); } }
-  #itemSlot { position:absolute; left:50%; top:12px; width:clamp(88px,20vmin,160px); aspect-ratio:1; margin-left:calc(clamp(88px,20vmin,160px) / -2); border-radius:26%; border:5px solid var(--ink); background:rgba(255,255,255,.55); }
+  #itemSlot { position:absolute; left:50%; top:12px; width:clamp(88px,20vmin,160px); aspect-ratio:1; margin-left:calc(clamp(88px,20vmin,160px) / -2); border-radius:26%; border:4px solid rgba(255,255,255,.92); background:rgba(11,20,50,.42); box-shadow:0 4px 18px rgba(4,8,24,.35); }
   .reel { position:absolute; inset:0; overflow:hidden; border-radius:inherit; clip-path:inset(0 round 20%); }
-  #itemSlot.full { background:#fff; border-color:var(--yellow); box-shadow:0 0 0 4px var(--ink); animation:bump .35s; } 
+  #itemSlot.full { background:radial-gradient(#fff,#cfe2ff); border-color:var(--yellow); box-shadow:0 0 22px rgba(255,205,40,.75); animation:bump .35s; } 
   .itemIcon { position:absolute; inset:4%; width:92%; height:92%; pointer-events:none; }
   #warn { position:absolute; left:50%; bottom:calc(var(--safe-b) + 6px); width:clamp(54px,11vmin,84px); aspect-ratio:1; margin-left:calc(clamp(54px,11vmin,84px) / -2); border-radius:50%; background:#fff; border:6px solid var(--red); animation:blink var(--near,.4s) infinite alternate; }
   #warn::after { content:"!"; position:absolute; right:-10px; top:-16px; font-size:34px; color:var(--red); -webkit-text-stroke:6px #fff; paint-order:stroke fill; }
   .touch #warn { bottom:calc(var(--safe-b) + 52px); }
   #ink { position:fixed; inset:0; overflow:hidden; opacity:0; transition:opacity .2s; pointer-events:none; display:none; }
-  #ink.on { opacity:1; display:block; } #ink.fade { opacity:0; transition:opacity 1.2s; }
+  #ink.on { opacity:1; display:block; } #ink.fade { opacity:0; transition:opacity 1.2s; } #ink.gone { opacity:0; transition:opacity .28s; }
   #ink i { position:absolute; aspect-ratio:1; translate:-50% -50%; background:center/100% 100% no-repeat; transform:scaleX(var(--flip)); }
   #ink.on i { animation:inkIn .26s cubic-bezier(.2,1.5,.5,1) backwards,drip 6s ease-in forwards; }
   @keyframes drip { from { transform:scaleX(var(--flip)); } to { transform:translateY(8vmin) scale(var(--flip),1.16); } }
@@ -62,8 +69,8 @@
   @keyframes bump { 40% { transform:scale(1.25); } }
   #minimap { position:absolute; right:var(--safe-r); top:74px; width:clamp(104px,25vmin,180px); aspect-ratio:1; }
   .viewer #pauseButton { display:none; }
-  #pauseButton { position:fixed; right:var(--safe-r); top:10px; width:46px; height:46px; border:4px solid var(--ink); border-radius:50%; background:#fff; pointer-events:auto; cursor:pointer; }
-  #pauseButton::before { content:""; display:block; width:12px; height:16px; margin:auto; border:solid var(--ink); border-width:0 4px; }
+  #pauseButton { position:fixed; right:var(--safe-r); top:10px; width:46px; height:46px; border:0; border-radius:50%; background:var(--glass); box-shadow:inset 0 0 0 2px rgba(255,255,255,.75); pointer-events:auto; cursor:pointer; }
+  #pauseButton::before { content:""; display:block; width:12px; height:16px; margin:auto; border:solid #fff; border-width:0 4px; }
 
   #message { position:absolute; left:0; right:0; top:27%; text-align:center; font-size:clamp(44px,14vmin,130px); font-style:italic; opacity:0; -webkit-text-stroke:12px var(--ink); paint-order:stroke fill; }
   #message.count { font-size:clamp(90px,32vmin,280px); top:18%; } #message.count.show { animation:count .95s both; }
@@ -86,7 +93,7 @@
   .hold { position:absolute; border-radius:50%; border:5px solid var(--ink); color:var(--ink); font:inherit; pointer-events:auto; touch-action:none; opacity:.85; }
   .hold.on { filter:brightness(.8); transform:scale(.94); }
   #btnJump { right:calc(var(--safe-r) + 4px); bottom:calc(var(--safe-b) + 6px); width:112px; height:112px; background:var(--yellow); font-size:17px; }
-  #btnBrake { right:calc(var(--safe-r) + 132px); bottom:var(--safe-b); width:72px; height:72px; background:#fff; font-size:13px; }
+  #btnBrake { right:calc(var(--safe-r) + 132px); bottom:var(--safe-b); width:72px; height:72px; padding:0; background:#fff; font-size:12px; white-space:nowrap; }
 
   #btnItem { right:calc(var(--safe-r) + 126px); bottom:calc(var(--safe-b) + 84px); width:96px; height:96px; background:rgba(255,255,255,.6); font-size:13px; }
   #btnItem[data-state="full"] { background:#fff; border-color:#ff8a1f; opacity:1; }
@@ -94,36 +101,45 @@
 
   .ready, .starting .run { display:none; } .starting .ready { display:inline; }
 
-  .panel { position:fixed; inset:0; display:grid; place-items:center; background:rgba(20,40,90,.45); }
-  .card { width:min(430px,88vw); max-height:94vh; overflow:auto; padding:22px 26px; border-radius:30px; background:#fff; color:var(--ink); border:6px solid var(--ink); text-align:center; }
-  .card h2 { font-size:30px; margin-bottom:12px; }
+  .panel { position:fixed; inset:0; display:grid; place-items:center; background:rgba(7,14,38,.6); }
+  .card { width:min(430px,88vw); max-height:94vh; overflow:auto; padding:22px 26px; border-radius:18px; background:rgba(14,24,60,.94); color:#fff; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.16),0 20px 60px rgba(4,8,24,.55); text-align:center; }
+  .card h2 { font-style:italic; font-size:30px; margin-bottom:12px; }
   .card ul { list-style:none; padding:0; margin:8px 0 10px; font-size:14px; font-variant-numeric:tabular-nums; white-space:pre; line-height:1.6; }
-  .card .best { color:var(--red); }
-  .card button { display:block; width:100%; margin-top:10px; padding:13px; border-radius:999px; border:4px solid var(--ink); background:var(--yellow); color:var(--ink); font:inherit; font-size:19px; cursor:pointer; }
-  .card button:focus-visible, .card button:hover { background:var(--blue); color:#fff; outline:none; }
-  .volume { display:grid; grid-template-columns:5.4em 1fr 1.6em; align-items:center; gap:.6em; text-align:left; } .volume i { display:flex; gap:3px; } .volume em { font-style:normal; text-align:right; font-variant-numeric:tabular-nums; }
-  .volume u { flex:1; height:1.1em; border-radius:3px; background:rgba(27,42,74,.2); } .volume u.on { background:#ff8a1f; }
-  .card .volume { display:grid; padding:7px 18px; margin-top:8px; font-size:15px; background:#fff; }
-  .keys { font-size:13px; line-height:1.8; margin-top:14px; }
+  .card .best { color:var(--yellow); }
+  .card button { display:block; width:100%; margin-top:10px; padding:13px; font:inherit; font-size:19px; cursor:pointer; }
+  .volume { display:grid; grid-template-columns:5.4em auto 1fr 1.6em; align-items:center; gap:.6em; text-align:left; } .volume i { display:flex; gap:3px; } .volume em { font-style:normal; text-align:right; font-variant-numeric:tabular-nums; }
+  .volume s { padding:.2em .55em; border-radius:5px; background:rgba(140,160,215,.3); text-decoration:none; font-size:.78em; } .volume.off s { background:var(--red); color:#fff; }
+  .volume u { flex:1; height:1.1em; border-radius:3px; background:rgba(140,160,215,.35); } .volume u.on { background:#ff8a1f; }
+  .card .volume { display:grid; padding:7px 18px; margin-top:8px; font-size:15px; }
+  .keys { font-weight:800; color:#cfdcff; font-size:13px; line-height:1.8; margin-top:14px; }
 
   /* 読み込み画面。JavaScript が届く前から出るように、ここだけで完結させる */
-  #loading { --p:0; position:fixed; inset:0; z-index:9; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:clamp(10px,3.4vmin,30px); padding:20px; text-align:center; overflow:hidden; background:linear-gradient(#2f8ff0,#7cc8ff 62%,#cdeeff 78%,#7ed957 78.2%,#5fbd43); transition:opacity .35s .2s; }
+  #loading { --p:0; position:fixed; inset:0; z-index:9; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:clamp(6px,1.8vmin,18px); padding:4vh 20px 4vh; text-align:center; overflow:hidden; background:linear-gradient(transparent 45%,rgba(7,14,38,.9)); transition:opacity .35s .2s; }
   #loading.done { opacity:0; pointer-events:none; } #loading.done * { animation-play-state:paused; }
-  #loading::before { content:""; position:absolute; left:50%; top:78%; width:260vmax; height:260vmax; margin:-130vmax; background:repeating-conic-gradient(rgba(255,255,255,.13) 0 9deg,transparent 9deg 18deg); clip-path:inset(0 0 50% 0); }
-  #loading > * { position:relative; }
-  .loadLogo { font-size:clamp(34px,min(12vmin,8.4vw),104px); line-height:1; font-style:italic; transform:rotate(-4deg); filter:drop-shadow(0 .07em 0 var(--ink)); }
-  .loadLogo span,.loadLogo b { display:block; -webkit-text-stroke:.2em var(--ink); paint-order:stroke fill; } .loadLogo b { color:var(--yellow); font-size:1.3em; }
-  #loadTitle { min-height:1.3em; font-size:clamp(17px,4.6vmin,34px); -webkit-text-stroke:.26em var(--ink); paint-order:stroke fill; }
+  #loading > * { position:relative; } #loading > .logo { margin-bottom:auto; } #loading.done > .logo { visibility:hidden; } #loadTitle:empty { display:none; } #loading > .rush { position:absolute; display:none; }
+  #loading.photo { background:linear-gradient(rgba(7,14,38,.2),transparent 40%,rgba(7,14,38,.88)),var(--photo) center/cover,var(--night); } #loading.photo > .rush { display:block; }
+  /* タイトルの絵。風景、奥の車、手前の車を別々に揺らし、光の筋を中心から広げ続ける */
+  #key { position:fixed; inset:0; z-index:2; overflow:hidden; background:radial-gradient(circle at 50% 45%,#fff3c4,#8fd3ff 38%,#1f7cf0 85%); } .viewer #key { display:none; }
+  #key img { position:absolute; inset:-3%; width:106%; height:106%; object-fit:cover; object-position:50% 14%; opacity:0; transition:opacity .35s; } #key img.on { opacity:1; }
+  #key .far { transform-origin:50% 45%; animation:keyFar 9s infinite alternate ease-in-out; } #key .mid { animation:keyMid 2.9s infinite alternate ease-in-out; } #key .near { animation:keyNear 2.1s infinite alternate ease-in-out,rattle .19s infinite linear; }
+  @keyframes keyFar { to { transform:scale(1.09); } } @keyframes keyMid { from { transform:translate(-.5%,.5%); } to { transform:translate(.5%,-.7%) scale(1.012); } }
+  @keyframes keyNear { from { transform:translate(.7%,.4%) scale(1.005); } to { transform:translate(-.6%,-.5%) scale(1.03); } } @keyframes rattle { 25% { translate:0 .14%; } 50% { translate:.06% -.08%; } 75% { translate:-.06% .1%; } }
+  .rush { position:absolute; inset:0; overflow:hidden; pointer-events:none; } .rush::before, .rush::after { content:""; position:absolute; inset:0; background:url(img/key/rays.webp) center/cover; transform-origin:50% 45%; animation:rush .9s infinite linear; } .rush::after { animation-delay:-.45s; rotate:11deg; }
+  @keyframes rush { from { transform:scale(.95); opacity:0; } 45% { opacity:.8; } to { transform:scale(1.9); opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { #key img, .rush::before, .rush::after { animation:none; } }
+  /* ロゴ。タイトルと読み込み画面で、同じ場所に同じ大きさで出す */
+  .logo { display:block; width:min(52vw,82vh); aspect-ratio:1400/805; filter:drop-shadow(0 1vmin 2.4vmin rgba(4,8,24,.5)); }
+  #loadTitle { min-height:1.3em; font-size:clamp(17px,4.6vmin,40px); text-shadow:0 2px 12px rgba(4,8,24,.8); } .photo .logo { display:none; } .photo #loadTitle { font-size:clamp(28px,9vmin,96px); font-style:italic; line-height:1.15; }
   .loadRoad { width:min(720px,82vw); }
   .loadRun { height:clamp(52px,15vmin,112px); transform:translateX(calc(var(--p) * 100%)); transition:transform .35s ease-out; }
   .loadRun img { position:absolute; left:0; bottom:-4px; height:100%; aspect-ratio:4/3; margin-left:calc(clamp(52px,15vmin,112px) * -.67); animation:loadHop .28s infinite alternate ease-in-out; }
   @keyframes loadHop { to { transform:translateY(-7%) rotate(-2deg); } }
-  .loadBar { height:clamp(18px,4.6vmin,32px); padding:3px; border:clamp(3px,.7vmin,5px) solid var(--ink); border-radius:99px; background:#fff; overflow:hidden; }
+  .loadBar { height:clamp(18px,4.6vmin,32px); padding:3px; border-radius:99px; background:rgba(7,14,38,.72); box-shadow:inset 0 0 0 2px rgba(255,255,255,.55); overflow:hidden; }
   .loadBar i { display:block; height:100%; border-radius:99px; overflow:hidden; } .loadBar i::before { content:""; display:block; height:100%; border-radius:99px; background:repeating-linear-gradient(115deg,#ffd93b 0 16px,#ffb01f 16px 32px); transform:translateX(calc((var(--p) - 1) * 100%)); transition:transform .35s ease-out; }
-  #loadText { margin-top:.25em; font-size:clamp(17px,4.4vmin,30px); font-variant-numeric:tabular-nums; -webkit-text-stroke:.26em var(--ink); paint-order:stroke fill; }
-  #loadTip { min-height:2.6em; max-width:min(760px,90vw); font-size:clamp(12px,2.7vmin,19px); line-height:1.5; -webkit-text-stroke:.28em var(--ink); paint-order:stroke fill; }
+  #loadText { margin-top:.25em; font-size:clamp(16px,3.6vmin,30px); font-variant-numeric:tabular-nums; text-shadow:0 2px 8px rgba(4,8,24,.8); }
+  #loadTip { min-height:2.6em; max-width:min(760px,90vw); font-size:clamp(12px,2.7vmin,19px); font-weight:800; line-height:1.5; text-shadow:0 1px 8px rgba(4,8,24,.9); }
   #rotate { display:none; }
-  @media (orientation:portrait) { .touch #speedBox { bottom:170px; } .touch:not(.viewer) #rotate { display:block; position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); padding:12px 20px; border-radius:20px; background:rgba(27,42,74,.85); font-size:15px; white-space:nowrap; pointer-events:none; animation:gone .5s 5s forwards; } }
+  @media (orientation:portrait) { .logo { width:80vw; } .touch #speedBox { bottom:170px; } .touch:not(.viewer) #rotate { display:block; position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); padding:12px 20px; border-radius:20px; background:rgba(27,42,74,.85); font-size:15px; white-space:nowrap; pointer-events:none; animation:gone .5s 5s forwards; } }
   @keyframes gone { to { opacity:0; visibility:hidden; } }
 
   #tune { position:fixed; left:10px; top:74px; z-index:5; width:280px; max-height:calc(100vh - 90px); overflow:auto; padding:10px 12px; border-radius:16px; background:rgba(255,255,255,.92); color:var(--ink); font-size:12px; }
@@ -142,6 +158,8 @@
 </head>
 <body class="menu">
 <canvas id="view"></canvas>
+<div id="key"><img class="far" src="img/key/scene.webp" alt="" onload="this.classList.add('on')"><div class="rush"></div><img class="mid" src="img/key/back.webp" alt="" onload="this.classList.add('on')"><img class="near" src="img/key/front.webp" alt="" onload="this.classList.add('on')"></div>
+<div id="scenery" hidden></div>
 
 <div id="ink"></div>
 <div id="flash"></div>
@@ -176,13 +194,14 @@
     <button id="restart">最初からやり直す</button>
     <button id="quit">レースをやめる</button>
     <div id="volumes"></div>
-    <p class="keys">Space/↑/W アクセル ↓/S ブレーキ・バック ←→/AD ハンドル<br>Shift/Z/X ジャンプ(押しながら曲がるとドリフト)<br>E/F/C アイテム(押し続けると後ろに構え、離すと使う。↓を押しながら離すと後ろへ)</p>
+    <p class="keys">W A S D 移動 / L アクセル / K ブレーキ・バック<br>J ジャンプ(押しながら曲がるとドリフト)<br>I アイテム(押し続けると後ろに構え、離すと使う。<br>K か S を押しながら離すと後ろへ)</p></p>
   </div>
 </div>
 <div id="menu" hidden></div>
 <div id="loading">
-  <div class="loadLogo"><span>ポリゴン</span><b>カート</b></div>
-  <div id="loadTitle">よみこみ中…</div>
+  <div class="rush"></div>
+  <img class="logo" src="img/logo.webp" alt="ポリゴンカート">
+  <div id="loadTitle"></div>
   <div class="loadRoad">
     <div class="loadRun"><img id="loadCar" src="models/thumbs/retro-car.webp" alt=""></div>
     <div class="loadBar"><i></i></div>
@@ -193,7 +212,7 @@
 <script>
   // プログラム本体が届くまでの分(20%まで)。その先は js/loading.js が進める
   (() => {
-    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 53;
+    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 55;
     let n = 0;
     new PerformanceObserver((list, self) => {
       if (box.classList.contains('real')) { self.disconnect(); return; }
@@ -204,8 +223,9 @@
     // 本体が起動できなかったら、止まったままにせず知らせる
     addEventListener('error', (e) => {
       if (box.classList.contains('real') || (e.target !== window && e.target.tagName !== 'SCRIPT')) return;
-      document.getElementById('loadTitle').textContent = '読み込みに失敗しました';
-      document.getElementById('loadTip').textContent = 'Ctrl + Shift + R(スマホは再読み込み)で、もう一度読み込んでください';
+      const file = location.protocol === 'file:';
+      document.getElementById('loadTitle').textContent = file ? 'この開き方では遊べません' : '読み込みに失敗しました';
+      document.getElementById('loadTip').textContent = file ? 'ファイルを直接開いています。serve.py を動かして、http://localhost:8000/ を開いてください' : 'Ctrl + Shift + R(スマホは再読み込み)で、もう一度読み込んでください';
     }, true);
   })();
 </script>

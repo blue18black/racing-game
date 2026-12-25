@@ -114,7 +114,7 @@ export class Hud {
       box.classList.toggle('max', k.coins >= CONFIG.items.maxCoins);
       box.classList.remove('up', 'down'); void box.offsetWidth; box.classList.add(up ? 'up' : 'down');
     }
-    const ink = k.ink > 0 ? (k.ink > 1.2 ? 'on' : 'on fade') : '';
+    const ink = k.ink > 0 ? (k.ink > 1.2 ? 'on' : k.ink > 0.3 ? 'on fade' : 'on gone') : '';
     if (this.cache.ink !== ink) { this.cache.ink = ink; $('ink').className = ink; }
     const small = k.mini > 0;
     if (this.cache.small !== small) { this.cache.small = small; $('zap').hidden = !small; }

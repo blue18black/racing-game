@@ -4,6 +4,8 @@ import { CONFIG } from './config.js';
 const KEYS = {
   ArrowUp: 'accel', KeyW: 'accel', Space: 'accel', ArrowDown: 'brake', KeyS: 'brake',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  // 右手用。左手の WASD と組み合わせる
+  KeyL: 'accel', KeyK: 'brake', KeyJ: 'jump', KeyI: 'item',
   // 3つの同時押しを受け付けないキーボードがあるので、ジャンプは複数のキーに割り当てる
   ShiftLeft: 'jump', ShiftRight: 'jump', KeyZ: 'jump', KeyX: 'jump',
   KeyE: 'item', KeyF: 'item', KeyC: 'item',
@@ -13,7 +15,7 @@ const KEYS = {
 // 画面を選ぶときの操作
 const MENU = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back',
+  Enter: 'ok', Space: 'ok', KeyL: 'ok', KeyK: 'back', Escape: 'back', Backspace: 'back',
 };
 const DIRS = ['up', 'down', 'left', 'right'];
 
@@ -37,7 +39,7 @@ export class Input {
       const k = KEYS[e.code], m = MENU[e.code];
       if ((!k && !m) || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.altKey || e.metaKey) return;
       // ボタンを選んでいるときの Enter / Space は、ブラウザの動作に任せる。押しっぱなしでは何度も反応させない
-      if (e.target instanceof HTMLButtonElement && m === 'ok') { if (e.repeat) e.preventDefault(); return; }
+      if (e.target instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space')) { if (e.repeat) e.preventDefault(); return; }
       e.preventDefault();
       if (m && (!e.repeat || DIRS.includes(m))) this.menu.add(m);
       if (k && !e.repeat) { this.keys[e.code] = true; this.queue.add(k); }
