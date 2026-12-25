@@ -1,6 +1,6 @@
-// 音のまとめ役。効果音はすべてその場で合成し、音声ファイルは使わない。曲は music.js。
-import { RATE, bake } from './music.js';
+// 音のまとめ役。効果音はその場で合成する。曲は audio/ のファイルを流す(一覧は songs.js)。
 import { save } from './save.js';
+import { RECORDED } from './songs.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -11,21 +11,9 @@ const ENGINES = {
   'ball-rider': ['wheel', 0.6], 'e-kickboard': ['electric', 1.25], 'balance-scooter': ['electric', 1.1], 'flying-cloud': ['air', 1.2], 'big-truck': ['gas', 0.48], robot: ['electric', 0.55], 'magic-carpet': ['air', 1],
 };
 
-const FINAL = { tempo: 1.18, shift: 1 };                         // 最終ラップの曲の速さと高さ
-const SHORT = new Set(['menu', 'intro', 'final', 'star', 'win', 'lose', 'result', 'podium']);
-
-// 曲は別の場所(Web Worker)で作り、走りをじゃましない。使えないブラウザでは、ここで少しずつ作る
-let worker = null, count = 0;
-const waiting = new Map();
-try {
-  worker = new Worker(new URL('./musicWorker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }) => { waiting.get(data.id)?.resolve(data.song); waiting.delete(data.id); };
-  worker.onerror = () => { worker = null; for (const w of waiting.values()) w.resolve(bake(w.name, w.options)); waiting.clear(); };
-} catch { /* 使えない */ }
-function bakeAside(name, options) {
-  if (!worker) return bake(name, options);
-  return new Promise((resolve) => { waiting.set(++count, { resolve, name, options }); worker.postMessage({ id: count, name, options }); });
-}
+const FINAL = { rate: 1.09 };                                    // 最終ラップの曲の速さ。高さも一緒に上がる(約1.5半音)
+const SAME = { podium: 'result' };                               // 同じ曲を使う場面
+const KEEP = 3;                                                  // 長い曲は広げると大きい(1曲40〜60MB)ので、最近の分だけ覚えておく
 
 // ---------- 効果音の材料 ----------
 /** 音程のある音。f から to へ、dur 秒で変わりながら消える */
@@ -47,57 +35,76 @@ function hiss(c, { f = 2000, to = f, dur = 0.2, q = 0.8, type = 'bandpass', vol 
   g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0006, s + dur);
   n.connect(b); b.connect(g); g.connect(out); n.start(s, Math.random()); n.stop(s + dur + 0.02);
 }
-const run = (c, notes, gap, o) => notes.forEach((f, i) => tone(c, { f, at: i * gap, ...o }));
+/** 鍵盤や鉄琴のような音。倍音のゆれ(depth)が先に消えて、やわらかい余韻が残る。ratio が整数なら電子ピアノ、半端なら鉄琴に近い */
+function key(c, { f, to = f, dur = 0.4, vol = 0.2, at = 0, ratio = 1, depth = 1.3, attack = 0.003 }) {
+  const { ctx, t, out } = c, s = t + at, o = ctx.createOscillator(), m = ctx.createOscillator(), d = ctx.createGain(), g = ctx.createGain();
+  for (const [n, r] of [[o, 1], [m, ratio]]) { n.frequency.setValueAtTime(f * r, s); if (to !== f) n.frequency.exponentialRampToValueAtTime(to * r, s + dur * 0.7); }
+  d.gain.setValueAtTime(f * ratio * depth, s); d.gain.exponentialRampToValueAtTime(f * 0.02, s + dur * 0.45);
+  g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0005, s + dur);
+  m.connect(d); d.connect(o.frequency); o.connect(g); g.connect(out);
+  for (const n of [o, m]) { n.start(s); n.stop(s + dur + 0.02); }
+}
+/** 重ねたシンセの和音。少しずつ高さをずらした音を、こもらせてから開く */
+function chord(c, notes, { dur = 0.6, vol = 0.05, at = 0, from = 900, open = 5200 }) {
+  const { ctx, t, out } = c, s = t + at, l = ctx.createBiquadFilter(), g = ctx.createGain();
+  l.type = 'lowpass'; l.frequency.setValueAtTime(from, s); l.frequency.exponentialRampToValueAtTime(open, s + 0.06); l.frequency.exponentialRampToValueAtTime(from, s + dur);
+  g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(vol, s + 0.008); g.gain.setValueAtTime(vol, s + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0005, s + dur);
+  l.connect(g); g.connect(out);
+  for (const f of notes) for (const cents of [-9, 0, 9]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = cents; o.connect(l); o.start(s); o.stop(s + dur + 0.02); }
+}
+const kick = (c, vol = 0.6, at = 0) => { tone(c, { f: 160, to: 45, dur: 0.24, type: 'sine', vol, at }); hiss(c, { f: 3000, to: 900, dur: 0.02, vol: vol * 0.25, at }); };
+const keys = (c, notes, gap, o) => notes.forEach((f, i) => key(c, { f, at: i * gap, ...o }));
 
 // ---------- 効果音の一覧 ----------
 export const SFX = {
   // メニュー
-  move: (c) => tone(c, { f: 760, to: 880, dur: 0.05, type: 'triangle', vol: 0.16 }),
-  ok: (c) => run(c, [660, 990], 0.06, { dur: 0.14, type: 'triangle', vol: 0.26 }),
-  back: (c) => run(c, [620, 415], 0.06, { dur: 0.13, type: 'triangle', vol: 0.22 }),
-  start: (c) => { run(c, [523, 659, 784, 1047], 0.07, { dur: 0.28, type: 'triangle', vol: 0.26 }); hiss(c, { f: 900, to: 7000, dur: 0.4, vol: 0.08 }); },
-  pause: (c) => run(c, [880, 660, 880], 0.07, { dur: 0.1, vol: 0.09 }),
+  move: (c) => { key(c, { f: 392, dur: 0.12, vol: 0.13, depth: 0.8 }); hiss(c, { f: 2600, dur: 0.02, vol: 0.05 }); },
+  ok: (c) => { keys(c, [523, 659, 784], 0.018, { dur: 0.45, vol: 0.12 }); hiss(c, { f: 1800, dur: 0.03, vol: 0.1 }); },
+  back: (c) => keys(c, [440, 330], 0.05, { dur: 0.25, vol: 0.14, depth: 0.9 }),
+  start: (c) => { kick(c, 0.5); chord(c, [262, 392, 523, 659], { dur: 1, vol: 0.055 }); keys(c, [523, 659, 784, 1047], 0.06, { dur: 0.6, vol: 0.1 }); hiss(c, { f: 900, to: 7000, dur: 0.5, vol: 0.1 }); },
+  pause: (c) => keys(c, [494, 370], 0.07, { dur: 0.3, vol: 0.15 }),
   // レースの合図
-  count: (c) => { tone(c, { f: 440, dur: 0.42, hold: 0.2, vol: 0.13 }); tone(c, { f: 880, dur: 0.42, hold: 0.2, type: 'triangle', vol: 0.16 }); },
-  go: (c) => { for (const f of [880, 1109, 1319]) tone(c, { f, dur: 0.95, hold: 0.45, vol: 0.08 }); tone(c, { f: 1760, dur: 0.9, hold: 0.4, type: 'triangle', vol: 0.1 }); },
-  lap: (c) => run(c, [784, 988, 1175, 1568], 0.075, { dur: 0.24, type: 'triangle', vol: 0.24 }),
+  count: (c) => { kick(c, 0.32); chord(c, [220, 330, 440], { dur: 0.5, vol: 0.06 }); key(c, { f: 440, dur: 0.5, vol: 0.14 }); },
+  go: (c) => { kick(c, 0.45); chord(c, [220, 440, 554, 659, 880], { dur: 1.3, vol: 0.06, open: 8000 }); hiss(c, { f: 7000, to: 3500, dur: 1, type: 'highpass', vol: 0.12 }); },
+  lap: (c) => { keys(c, [587, 740, 880, 1175], 0.07, { dur: 0.6, vol: 0.13 }); chord(c, [294, 440, 587], { dur: 0.7, vol: 0.03, at: 0.21 }); },
   // 走り
-  hop: (c) => tone(c, { f: 250, to: 520, dur: 0.12, type: 'triangle', vol: 0.24 }),
+  hop: (c) => { tone(c, { f: 150, to: 290, dur: 0.11, type: 'sine', vol: 0.26 }); hiss(c, { f: 900, to: 1700, dur: 0.09, vol: 0.09 }); },
   land: (c, v = 1) => { hiss(c, { f: 420, to: 130, dur: 0.14, type: 'lowpass', vol: 0.32 * v }); tone(c, { f: 120, to: 55, dur: 0.12, type: 'sine', vol: 0.34 * v }); },
   ramp: (c) => hiss(c, { f: 500, to: 2600, dur: 0.35, vol: 0.14, attack: 0.05 }),
-  trick: (c) => run(c, [784, 1047, 1319, 1568], 0.045, { dur: 0.13, type: 'triangle', vol: 0.2 }),
+  trick: (c) => { hiss(c, { f: 1200, to: 5200, dur: 0.28, vol: 0.13 }); keys(c, [659, 880, 1109], 0.04, { dur: 0.4, vol: 0.1 }); },
   charge1: (c) => { tone(c, { f: 620, to: 1240, dur: 0.16, type: 'sawtooth', vol: 0.09, cut: 4200 }); hiss(c, { f: 5200, dur: 0.12, vol: 0.12 }); },
-  charge2: (c) => { tone(c, { f: 830, to: 1860, dur: 0.22, type: 'sawtooth', vol: 0.1, cut: 5200 }); tone(c, { f: 1245, to: 2490, dur: 0.22, vol: 0.035 }); hiss(c, { f: 6400, dur: 0.2, vol: 0.14 }); },
+  charge2: (c) => { tone(c, { f: 830, to: 1860, dur: 0.22, type: 'sawtooth', vol: 0.09, cut: 4200 }); hiss(c, { f: 6400, dur: 0.2, vol: 0.16 }); },
   boost: (c, v = 1) => { hiss(c, { f: 700, to: 3400, dur: 0.55, q: 0.6, vol: 0.34 * v, attack: 0.03 }); tone(c, { f: 110, to: 330, dur: 0.4, type: 'sawtooth', vol: 0.15 * v, cut: 1500 }); },
   wall: (c, v = 1) => { hiss(c, { f: 900, to: 220, dur: 0.16, type: 'lowpass', vol: 0.5 * v }); tone(c, { f: 170, to: 60, dur: 0.15, type: 'square', vol: 0.12 * v, cut: 700 }); },
   bump: (c, v = 1) => { tone(c, { f: 300, to: 110, dur: 0.12, type: 'square', vol: 0.13 * v, cut: 1300 }); hiss(c, { f: 1500, to: 500, dur: 0.07, vol: 0.22 * v }); },
-  fall: (c) => tone(c, { f: 1100, to: 170, dur: 0.75, type: 'triangle', vol: 0.22 }),
+  fall: (c) => { tone(c, { f: 620, to: 95, dur: 0.75, type: 'sine', vol: 0.2 }); hiss(c, { f: 2200, to: 300, dur: 0.75, vol: 0.13 }); },
   splash: (c, v = 1) => { hiss(c, { f: 700, to: 2400, dur: 0.5, q: 0.5, vol: 0.5 * v, attack: 0.03 }); hiss(c, { f: 500, to: 120, dur: 0.35, type: 'lowpass', vol: 0.5 * v }); },
   firework: (c) => { hiss(c, { f: 700, to: 70, dur: 0.55, type: 'lowpass', vol: 0.32 }); hiss(c, { f: 5200, to: 3000, dur: 0.5, type: 'highpass', vol: 0.05, at: 0.12, attack: 0.1 }); },
-  lifted: (c) => run(c, [523, 784, 1047], 0.09, { dur: 0.2, type: 'sine', vol: 0.2 }),
+  lifted: (c) => keys(c, [392, 523, 659], 0.09, { dur: 0.5, vol: 0.13 }),
   stall: (c) => { for (let i = 0; i < 4; i++) tone(c, { f: 95 - i * 13, to: 48, dur: 0.12, type: 'sawtooth', vol: 0.2, at: i * 0.13, cut: 900 }); hiss(c, { f: 600, to: 200, dur: 0.5, vol: 0.16 }); },
   // コインとアイテム
-  coin: (c) => { tone(c, { f: 1319, dur: 0.06, vol: 0.07 }); tone(c, { f: 1760, dur: 0.3, at: 0.055, vol: 0.075 }); tone(c, { f: 3520, dur: 0.2, at: 0.055, type: 'sine', vol: 0.05 }); },
-  coins: (c) => run(c, [1480, 1245, 988, 740], 0.055, { dur: 0.09, vol: 0.06 }),
-  box: (c) => { hiss(c, { f: 3800, to: 6800, dur: 0.22, type: 'highpass', vol: 0.2 }); run(c, [1568, 2093, 2637, 3136], 0.03, { dur: 0.16, type: 'sine', vol: 0.12 }); },
-  tick: (c) => tone(c, { f: 1175, dur: 0.035, vol: 0.055 }),
-  got: (c) => run(c, [988, 1319, 1976], 0.06, { dur: 0.22, type: 'triangle', vol: 0.22 }),
-  throw: (c, v = 1) => { hiss(c, { f: 900, to: 2600, dur: 0.16, vol: 0.24 * v }); tone(c, { f: 380, to: 760, dur: 0.13, type: 'triangle', vol: 0.15 * v }); },
+  coin: (c) => { key(c, { f: 988, dur: 0.18, vol: 0.09, ratio: 3.5, depth: 0.7 }); key(c, { f: 1319, dur: 0.6, at: 0.06, vol: 0.12, ratio: 3.5, depth: 0.7 }); hiss(c, { f: 9000, dur: 0.05, type: 'highpass', vol: 0.05 }); },
+  coins: (c) => keys(c, [1175, 988, 1047, 784], 0.05, { dur: 0.28, vol: 0.07, ratio: 3.5, depth: 0.9 }),
+  box: (c) => { hiss(c, { f: 3800, to: 6800, dur: 0.3, type: 'highpass', vol: 0.2 }); keys(c, [784, 1175, 1568], 0.035, { dur: 0.45, vol: 0.08, ratio: 3.5, depth: 0.8 }); },
+  tick: (c) => { hiss(c, { f: 2400, q: 3, dur: 0.03, vol: 0.13 }); key(c, { f: 660, dur: 0.06, vol: 0.05, depth: 0.6 }); },
+  got: (c) => { keys(c, [659, 880, 1109], 0.03, { dur: 0.7, vol: 0.12 }); chord(c, [440, 554, 659], { dur: 0.45, vol: 0.02 }); },
+  throw: (c, v = 1) => { hiss(c, { f: 700, to: 2600, dur: 0.2, vol: 0.34 * v }); tone(c, { f: 190, to: 330, dur: 0.12, type: 'sine', vol: 0.16 * v }); },
+  pop: (c, v = 1) => { tone(c, { f: 210, to: 620, dur: 0.1, type: 'sine', vol: 0.5 * v }); hiss(c, { f: 1900, to: 700, dur: 0.09, vol: 0.28 * v }); },
   drop: (c, v = 1) => tone(c, { f: 420, to: 190, dur: 0.12, type: 'sine', vol: 0.28 * v }),
-  bounce: (c, v = 1) => { tone(c, { f: 1250, to: 820, dur: 0.07, type: 'triangle', vol: 0.24 * v }); hiss(c, { f: 3200, dur: 0.04, vol: 0.16 * v }); },
-  break: (c, v = 1) => { hiss(c, { f: 2600, to: 900, dur: 0.2, vol: 0.34 * v }); run(c, [1100, 740, 520], 0.035, { dur: 0.08, vol: 0.07 * v }); },
-  orbit: (c, v = 1) => run(c, [523, 659, 784], 0.07, { dur: 0.13, type: 'triangle', vol: 0.18 * v }),
+  bounce: (c, v = 1) => { key(c, { f: 420, to: 330, dur: 0.12, vol: 0.2 * v, ratio: 2.4, depth: 1.6 }); hiss(c, { f: 2400, dur: 0.04, vol: 0.18 * v }); },
+  break: (c, v = 1) => { hiss(c, { f: 2600, to: 900, dur: 0.22, vol: 0.4 * v }); keys(c, [620, 470, 350], 0.03, { dur: 0.12, vol: 0.09 * v, ratio: 2.7, depth: 2 }); },
+  orbit: (c, v = 1) => { hiss(c, { f: 600, to: 2000, dur: 0.3, vol: 0.16 * v }); keys(c, [440, 554, 659], 0.06, { dur: 0.35, vol: 0.11 * v }); },
   explode: (c, v = 1) => { hiss(c, { f: 1500, to: 60, dur: 1.1, type: 'lowpass', vol: 0.95 * v }); tone(c, { f: 130, to: 28, dur: 0.75, type: 'sine', vol: 0.7 * v }); hiss(c, { f: 3400, to: 600, dur: 0.25, vol: 0.35 * v }); },
-  hit: (c, v = 1) => { hiss(c, { f: 1300, to: 380, dur: 0.18, vol: 0.4 * v }); for (let i = 0; i < 4; i++) tone(c, { f: 720 - i * 95, to: 420 - i * 60, dur: 0.15, at: 0.05 + i * 0.14, type: 'triangle', vol: 0.18 * v }); },
-  flat: (c, v = 1) => { tone(c, { f: 480, to: 85, dur: 0.24, type: 'square', vol: 0.15 * v, cut: 1300 }); hiss(c, { f: 480, to: 140, dur: 0.16, type: 'lowpass', vol: 0.4 * v }); },
+  hit: (c, v = 1) => { kick(c, 0.4 * v); hiss(c, { f: 1300, to: 380, dur: 0.22, vol: 0.45 * v }); for (let i = 0; i < 3; i++) hiss(c, { f: 1500 - i * 300, to: 700 - i * 120, q: 2.5, dur: 0.17, at: 0.12 + i * 0.16, vol: 0.2 * v }); },
+  flat: (c, v = 1) => { kick(c, 0.55 * v); hiss(c, { f: 480, to: 140, dur: 0.2, type: 'lowpass', vol: 0.5 * v }); },
   thunder: (c, v = 1) => { hiss(c, { f: 6500, to: 1500, dur: 0.12, type: 'highpass', vol: 0.5 * v }); hiss(c, { f: 1100, to: 70, dur: 1.5, type: 'lowpass', vol: 0.75 * v, at: 0.05 }); tone(c, { f: 95, to: 32, dur: 1.1, type: 'sawtooth', vol: 0.22 * v, at: 0.05, cut: 320 }); },
-  shrink: (c) => tone(c, { f: 1500, to: 260, dur: 0.5, type: 'triangle', vol: 0.2 }),
-  grow: (c) => tone(c, { f: 260, to: 1100, dur: 0.35, type: 'triangle', vol: 0.18 }),
-  squid: (c) => run(c, [330, 392, 330, 440], 0.1, { dur: 0.1, type: 'sine', vol: 0.24 }),
+  shrink: (c) => { tone(c, { f: 720, to: 170, dur: 0.5, type: 'sine', vol: 0.2 }); hiss(c, { f: 4000, to: 500, dur: 0.45, vol: 0.12 }); },
+  grow: (c) => { tone(c, { f: 170, to: 560, dur: 0.35, type: 'sine', vol: 0.2 }); hiss(c, { f: 500, to: 3000, dur: 0.35, vol: 0.12 }); },
+  squid: (c) => { for (let i = 0; i < 3; i++) tone(c, { f: 150 + i * 30, to: 290 + i * 40, dur: 0.11, at: i * 0.12, type: 'sine', vol: 0.28 }); },
   squirt: (c, v = 1) => { hiss(c, { f: 1300, to: 320, dur: 0.45, q: 1.6, vol: 0.55 * v }); tone(c, { f: 260, to: 90, dur: 0.3, type: 'sine', vol: 0.26 * v }); },
-  star: (c) => run(c, [1047, 1319, 1568, 2093, 2637], 0.05, { dur: 0.2, type: 'triangle', vol: 0.18 }),
+  star: (c) => { chord(c, [523, 659, 784, 1047], { dur: 0.8, vol: 0.035, open: 7000 }); hiss(c, { f: 3000, to: 9000, dur: 0.6, type: 'highpass', vol: 0.1 }); },
   bullet: (c, v = 1) => { hiss(c, { f: 260, to: 2300, dur: 1, q: 0.5, vol: 0.5 * v, attack: 0.12 }); tone(c, { f: 60, to: 210, dur: 0.9, type: 'sawtooth', vol: 0.24 * v, cut: 800 }); },
-  warn: (c) => run(c, [1245, 1245], 0.075, { dur: 0.055, vol: 0.075 }),
+  warn: (c) => { for (const at of [0, 0.1]) { key(c, { f: 330, dur: 0.09, at, vol: 0.2, ratio: 2, depth: 1.8 }); key(c, { f: 466, dur: 0.09, at, vol: 0.12, depth: 1 }); } },
 };
 
 /** 鳴りっぱなしの音(エンジンなど)。毎フレーム音量と高さだけ動かす */
@@ -143,7 +150,7 @@ class Audio {
     const wake = () => this.unlock();
     for (const e of ['pointerdown', 'pointerup', 'keydown', 'touchend']) addEventListener(e, wake, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => { if (this.ctx) document.hidden ? this.ctx.suspend() : this.ctx.resume(); });
-    this.baked = new Map(); this.queue = Promise.resolve();
+    this.files = new Map(); this.resume = null;
   }
 
   /** ブラウザの決まりで、最初に何か操作されるまで音は出せない */
@@ -197,41 +204,58 @@ class Audio {
   }
 
   // ---------- 曲 ----------
-  /** 曲の波形を用意する。1曲ずつ順番に作り、作ったものは取っておく */
-  _bake(name, { tempo = 1, shift = 0 } = {}) {
-    const key = `${name} ${tempo}`, { baked } = this;
-    if (!baked.has(key)) {
-      const job = this.queue.then(() => bakeAside(name, { tempo, shift }));
-      baked.set(key, job);
-      this.queue = job.catch(() => baked.delete(key));
-      if (baked.size > 14) baked.delete([...baked.keys()].find((k) => !SHORT.has(k.split(' ')[0])));      // 古いコースの曲から忘れる
+  /** 曲ファイルを読んで、鳴らせる形にする */
+  _load(title) {
+    const { files } = this, name = SAME[title] || title;
+    let job = files.get(name);
+    if (job) files.delete(name);
+    else {
+      job = fetch(`audio/${name}.mp3`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => new Promise((ok, ng) => {
+        const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        (this.ctx || new AC(2, 1, 44100)).decodeAudioData(b, ok, ng);
+      })).then((buffer) => ({ buffer, ...RECORDED[name] }));
+      job.catch(() => files.delete(name));
     }
-    return baked.get(key);
+    files.set(name, job);
+    const long = [...files.keys()].filter((k) => !RECORDED[k].once && k !== 'star');
+    if (long.length > KEEP) files.delete(long[0]);
+    return job;
   }
-  /** 起動後のひまな間と、コースの読み込み中に、先に作っておく */
+  /** 起動後のひまな間と、コースの読み込み中に、先に読んでおく */
   prepare(song = null) {
-    if (!song) { this._bake('menu'); return; }
-    this._bake('intro'); this._bake(song); this._bake(song, FINAL);
-    for (const s of ['final', 'star', 'win', 'lose', 'result', 'podium']) this._bake(s);
+    for (const name of song ? [song, 'intro', 'final', 'star', 'win', 'lose'] : [RECORDED.title ? 'title' : 'menu', 'menu']) this._load(name).catch(() => {});
+  }
+
+  /** 今すぐ音を出せるか。音楽を消している人は、待たせなくてよいので true */
+  async ready() {
+    if (!this.volume.bgm) return true;
+    this.unlock();
+    await new Promise((r) => setTimeout(r, 150));
+    return !this.ctx || this.ctx.state === 'running';
   }
 
   /** 曲を切り替える。null で止める。then があれば、短い曲のあとに続ける */
   music(name, options = {}) {
     const w = this.want;
-    if (name && w?.name === name && w.options.tempo === options.tempo) return;
+    if (name === 'title' && !RECORDED.title) name = 'menu';       // タイトルの曲がまだないとき
+    if (name && w?.name === name && w.options.rate === options.rate) return;
     this.want = name ? { name, options } : null;
     if (this.ctx) this._play(this.want);
   }
   async _play(w) {
     this._stopMusic();
     if (!w) return;
-    const song = await this._bake(w.name, w.options), { ctx } = this;
-    if (w !== this.want || this.playing?.want === w) return;                   // 作っている間に、別の曲に変わった
-    const buffer = ctx.createBuffer(1, song.data.length, RATE), src = ctx.createBufferSource(), out = ctx.createGain();
-    buffer.copyToChannel(song.data, 0);
-    src.buffer = buffer; src.loop = !song.once; src.connect(out); out.connect(this.bgm);
-    src.start(ctx.currentTime + 0.03);
-    this.playing = { want: w, src, out };
+    let song;
+    try { song = await this._load(w.name); } catch { return; }                 // 読めなければ、曲なしで続ける
+    const { ctx } = this;
+    if (w !== this.want || this.playing?.want === w) return;                   // 読んでいる間に、別の曲に変わった
+    const src = ctx.createBufferSource(), out = ctx.createGain(), rate = w.options.rate || 1, since = ctx.currentTime + 0.03;
+    src.buffer = song.buffer; src.playbackRate.value = rate; src.connect(out); out.connect(this.bgm);
+    if (!song.once) { src.loop = true; src.loopStart = song.start; src.loopEnd = song.end; }
+    // スターで中断したコースの曲は続きから、最終ラップは盛り上がる所から
+    const from = this.resume?.key === `${w.name} ${rate}` ? this.resume.at : rate > 1 ? song.hot : 0;
+    src.start(since, from);
+    this.playing = { want: w, src, out, song, from, rate, since };
     // 短い曲は、余韻を残したまま次の曲へつなぐ
     if (song.once && w.options.then) this.timer = setTimeout(() => { if (this.want === w) { this.playing = null; this.music(...w.options.then); } }, song.length * 1000);
   }
@@ -240,7 +264,12 @@ class Audio {
     const p = this.playing;
     this.playing = null;
     if (!p) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime, { song } = p;
+    if (p.want.name === this.song) {
+      let at = p.from + Math.max(0, t - p.since) * p.rate;
+      if (at > song.end) at = song.start + ((at - song.start) % (song.end - song.start));
+      this.resume = { key: `${p.want.name} ${p.rate}`, at };
+    }
     p.out.gain.setValueAtTime(1, t); p.out.gain.linearRampToValueAtTime(0, t + 0.12);
     p.src.stop(t + 0.14); p.src.onended = () => p.out.disconnect();
   }
@@ -250,6 +279,7 @@ class Audio {
   startRace(kart, song) {
     this.stopRace();
     this.music(null);
+    this.resume = null;
     Object.assign(this, { song, final: false, starred: false, reel: -1, item: null, warnAt: 0, small: false, squids: 0 });
     this.kind = ENGINES[kart.car.id] || ENGINES['retro-car'];
   }
@@ -337,7 +367,7 @@ class Audio {
         if (e.id === 'thunder') this.sfx('thunder', mine);
         else if (e.id === 'star' || e.id === 'bullet') this.sfx(e.id, at);
       } else if (e.type === 'squirt') { if (e.index === me.index) this.sfx('squirt', mine); }
-      else if (['box', 'throw', 'drop', 'bounce', 'break', 'orbit'].includes(e.type)) this.sfx(e.type, at);
+      else if (['box', 'throw', 'drop', 'bounce', 'break', 'orbit', 'pop'].includes(e.type)) this.sfx(e.type, at);
       else if (e.type === 'hit') { if (Math.hypot(e.x - k.x, e.z - k.z) > 0.5) this.sfx('hit', { ...at, gain: at.gain * 0.6 }); }
     }
     if (done) return;

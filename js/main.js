@@ -1,5 +1,5 @@
 // 起動と毎フレームの処理。画面の流れは flow.js、レース場は stage.js。
-import { PCFShadowMap, WebGLRenderer } from 'three';
+import { PCFShadowMap, Vector3, WebGLRenderer } from 'three';
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
 import { COURSES, courseDef } from './courses/index.js';
@@ -56,6 +56,7 @@ async function boot() {
 
   // where: いま画面に映しているもの。menu=絵だけのメニュー、show=展示室と表彰台、intro=コース紹介、race=レース
   let where = '', stage = null, race = null, setup = null, paused = false, overTimer = 0, busy = false, acc = 0, time = 0, loadId = 0;
+  let net = null;                                               // オンライン対戦の同期。1人で遊ぶときは null
   const game = { renderer, input, chase, ui, showroom, restart, get where() { return where; } };
 
   function enter(next) {
@@ -101,24 +102,38 @@ async function boot() {
   const app = {
     ui, showroom,
     /** メニュー画面。後ろは絵と写真だけで、3Dは描かない */
-    menu() {
+    menu(song = 'menu') {
+      net = null;
+      audio.music(song);
       if (where === 'menu') return;
       enter('menu');
-      audio.music('menu');
     },
     look(kind) { enter('show'); audio.music(kind === 'podium' ? 'podium' : 'menu'); },
     /** レースを始める。setup = { def, classId, cars, options, best, intro, canRestart } */
     async race(s) {
       setup = s;
+      const mine = (net = s.net || null);
+      const left = () => {                                     // 待っている間に部屋を出た
+        if (mine === net && !mine?.closed) return false;
+        if (!net || mine === net) uncover();
+        return true;
+      };
       ui.close();
       enter('intro');
       audio.music(null);
       await cover(s.cars.length, s.title, s.cars[0], s.photo);
+      if (left()) return;
       audio.prepare(THEMES[s.def.theme].song);
-      if (!await build(s.def, s.classId, s.cars, FINE)) return;
+      if (!await build(s.def, s.classId, s.cars, FINE) || left()) return;
       begin(s.options);
       hud.setTrack(stage.track, s.best);
       document.body.classList.toggle('solo', !!s.options.solo);
+      if (mine) {                                              // 全員の準備ができるのを待つ
+        $('loadTip').textContent = 'みんなの準備ができるのを待っています…';
+        mine.loaded();
+        await mine.ready;
+        if (left()) return;
+      }
       introCamera.start(stage);
       audio.music('intro');
       s.intro();
@@ -146,8 +161,8 @@ async function boot() {
     hud.setTrack(stage.track, setup?.best ?? null);
   }
   function setPaused(v) {
-    paused = v;
-    audio.pause(v);
+    paused = v && !net;                                         // 対戦中は、開いても止まらない
+    if (!net) audio.pause(v);
     if (v) audio.sfx('pause');
     $('pause').hidden = !v;
     $('restart').hidden = setup?.canRestart === false;
@@ -164,7 +179,29 @@ async function boot() {
   };
   const canPause = () => where === 'race' && !busy && !race.player.laps.finished;
   $('pauseButton').onclick = () => { if (canPause()) setPaused(true); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden && canPause()) setPaused(true); });
+  document.addEventListener('visibilitychange', () => { 
+    if (document.hidden && canPause() && !net) setPaused(true);
+    ticker?.terminate();
+    ticker = document.hidden && net ? new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' }))) : null;
+    if (ticker) ticker.onmessage = tick; else hud.iris(false);
+  });
+  // 対戦中は、画面を隠していても進める。隠れたページのタイマーは遅くなるので、別の場所(Worker)で時を刻む
+  let ticker = null;
+  const tick = () => {
+    if (!document.hidden || !net || busy || !race) return;
+    if (where === 'intro' && net.clock() >= 0) app.skipIntro();
+    if (where !== 'race') return;
+    advance(input.poll());
+    for (const k of stage.karts) k.events.length = 0;
+    race.items.events.length = 0;
+  };
+  /** 対戦のレースを、全員でそろえた時計の所まで進める */
+  function advance(state) {
+    const to = net.clock();
+    for (let n = 0; race.time + STEP <= to && n < 240; n++) stepOnce(state);
+    acc = Math.min(STEP, Math.max(0, to - race.time));
+    net.flush();
+  }
 
   // ---------- 画面サイズと自動画質 ----------
   let ratio = Math.min(devicePixelRatio || 1, G.maxPixelRatio);
@@ -222,6 +259,7 @@ async function boot() {
     if (race.items.events.some((e) => e.type === 'use' && e.id === 'thunder')) hud.flash(race.items.events.some((e) => e.type === 'bolt' && e.player));
   }
 
+  const tagSpot = new Vector3();
   let last = performance.now();
   function frame(now) {
     const real = (now - last) / 1000;
@@ -232,7 +270,7 @@ async function boot() {
     input.starting = where === 'race' && race.phase === 'count';
     document.body.classList.toggle('starting', input.starting);
     const state = input.poll();
-    if (input.pressed('pause') && canPause()) setPaused(!paused);
+    if (input.pressed('pause') && canPause()) setPaused($('pause').hidden);
     else ui.handle(input.menu, () => setPaused(false));
     input.endFrame();
     if (busy) return;
@@ -245,7 +283,8 @@ async function boot() {
     if (where === 'menu' || !stage || !race) return;
     if (!paused) {
       time += dt;
-      if (where !== 'intro') { acc += dt; while (acc >= STEP) { stepOnce(state); acc -= STEP; } }
+      if (where === 'race' && net) advance(state);
+      else if (where !== 'intro') { acc += dt; while (acc >= STEP) { stepOnce(state); acc -= STEP; } }
       const kart = game.kart, racing = where === 'race';
       if (racing) { effects(); audio.frame(race); }
       stage.update(dt, acc / STEP, time, STEP, camera, renderer.domElement.height, aspect, racing ? (kart.boost > 0 ? 1 : Math.min(0.45, kart.slipping * 0.45)) : 0);
@@ -253,9 +292,11 @@ async function boot() {
       if (stage.party.popped) audio.sfx('firework');
       if (stage.splashed && racing) audio.sfx('splash');
       if (racing) { chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
+      else if (net) { introCamera.update(dt); if (net.clock() >= 0) app.skipIntro(); }
       else if (introCamera.update(dt)) app.skipIntro();
     }
     renderer.render(stage.scene, camera);
+    if (net) flow.online.names(camera, stage.views, tagSpot);
   }
 
   // ---------- 始まり ----------
@@ -274,9 +315,31 @@ async function boot() {
     restart();
     if (debug === 'tune') startTuning(stage.karts, classId);
     uncover();
-  } else { flow.title(); loading.finish(); }
+  } else {
+    const room = params.get('room');                             // さそうリンクから来た
+    if (/^\d{6}$/.test(room || '')) { flow.mode = 'online'; flow.online.menu(room); }
+    else {
+      audio.prepare();
+      if (!await audio.ready()) {                                // 一度操作されるまで音を出せないので、ここで押してもらう
+        loading.ask('画面をタップするか、キーを押してスタート');
+        await firstPress();
+      }
+      input.poll(); input.endFrame();                            // その1回で、タイトルまで進んでしまわないように
+      flow.title();
+    }
+    loading.finish();
+  }
   renderer.setAnimationLoop(frame);
-  audio.prepare(free ? THEMES[stage.def.theme].song : null);
+  if (free) audio.prepare(THEMES[stage.def.theme].song);
+}
+
+/** 画面、キー、ゲームパッドのどれかが押されるまで待つ */
+function firstPress() {
+  return new Promise((done) => {
+    const pad = setInterval(() => { if ([...(navigator.getGamepads?.() || [])].some((g) => g?.buttons.some((b) => b.pressed))) end(); }, 50);
+    const end = () => { clearInterval(pad); for (const e of ['pointerup', 'keydown']) removeEventListener(e, end); setTimeout(done, 30); };
+    for (const e of ['pointerup', 'keydown']) addEventListener(e, end);
+  });
 }
 
 boot().catch((e) => {

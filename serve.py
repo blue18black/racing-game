@@ -32,12 +32,16 @@ def in_use(port):
     return False
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128                      # いくつものブラウザが同時に開いても、断らない
+
+
 if __name__ == '__main__':
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
     if in_use(port):
         sys.exit(f'ポート {port} は使用中です。先に動いているサーバーを Ctrl+C で止めてください。')
-    server = ThreadingHTTPServer(('', port), Handler)
+    server = Server(('', port), Handler)
     print(f'http://localhost:{port}/ を開いてください(終了は Ctrl+C)', flush=True)
     try:
         server.serve_forever()

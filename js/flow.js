@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { CUPS, courseDef, courseName, courseReady, cupOf } from './courses/index.js';
 import { formatTime } from './race.js';
+import { Online } from './online.js';
 import { save } from './save.js';
 import { cupSvg, h, mapSvg, photoOf, trophySvg, volumeButtons } from './ui.js';
 
@@ -9,6 +10,7 @@ const MODES = {
   gp: { color: '#ffc61a', name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
   time: { color: '#35b4ff', name: 'タイムアタック', text: 'ひとりで走って、最速タイムにいどむ' },
   vs: { color: '#ff5a4d', name: 'VSレース', text: '好きなコースで、CPU7台と1レース' },
+  online: { color: '#43d17c', name: 'オンライン', text: '友達とリアルタイムで対戦。8人まで' },
 };
 const CLASSES = {
   50: { color: '#43d17c', name: '50cc', text: 'ゆっくり。はじめての人に' },
@@ -35,24 +37,25 @@ export class Flow {
     this.cup = cupOf(l.cup) ? l.cup : CUPS[0].id;
     this.course = CUPS[0].courses[0][0];
     this.gp = null; this.rivals = null;
+    this.online = new Online(this);
   }
 
-  _sub() { return `${MODES[this.mode].name}  ${CLASSES[this.classId].name}`; }
-  get mirror() { return this.classId === 'mirror'; }
+  _sub() { return this.mode === 'online' ? 'オンライン' : `${MODES[this.mode].name}  ${CLASSES[this.classId].name}`; }
+  get mirror() { return (this.mode === 'online' ? this.online.set?.classId : this.classId) === 'mirror'; }
 
   // ---------- レース前の画面 ----------
   title() {
     this.gp = null;
-    this.app.menu();
+    this.app.menu('title');
     this.app.showroom.prepare(this.car);                             // マシン選択ですぐ出せるように、今のうちに用意する
-    this.ui.open('title', { art: true },
+    this.ui.open('title', { art: true, wait: 0.5 },
       h('img.logo', { src: 'img/logo.webp', alt: 'ポリゴンカート' }),
       h('button.press', { onclick: () => this.modeSelect() }, h('span', {}, 'PRESS START')));
   }
 
   modeSelect() {
     this.app.menu();
-    const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
+    const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; if (id === 'online') this.online.menu(); else this.classSelect(); } }, h('b', {}, m.name), h('small', {}, m.text)));
     this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
   }
 
@@ -83,14 +86,14 @@ export class Flow {
       for (const t of tiles) t.classList.toggle('picked', t.dataset.id === id);
       this.app.showroom.show(id);
     };
-    const go = () => { save.remember({ mode: this.mode, classId: this.classId, car: this.car }); this.rivals = null; this.cupSelect(); };
+    const go = () => { if (this.mode === 'online') { this.online.pickCar(this.car); return; } save.remember({ mode: this.mode, classId: this.classId, car: this.car }); this.rivals = null; this.cupSelect(); };
     let before = null;                                              // タッチでは、1回目で選び、もう1回で決まる
     const tiles = CONFIG.cars.map((c) => {
       const b = h('button.tile', { title: c.name, ariaLabel: c.name, onpointerdown: (e) => { before = e.pointerType === 'mouse' ? c.id : this.car; }, onfocus: () => pick(c.id), onclick: () => { const same = before === null || before === c.id; before = null; pick(c.id); if (same) go(); } }, thumb(c.id));
       b.dataset.id = c.id;
       return b;
     });
-    this.ui.open('cars', { sub: this._sub(), title: 'マシンをえらぶ', back: () => this.classSelect(), focus: tiles.find((t) => t.dataset.id === this.car) },
+    this.ui.open('cars', { sub: this._sub(), title: 'マシンをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.classSelect()), focus: tiles.find((t) => t.dataset.id === this.car) },
       h('div.grid', {}, tiles), h('aside', {}, name, h('ul', {}, bars), h('button.go', { onclick: go, tabIndex: -1 }, 'けってい')));
     pick(this.car);
   }
@@ -126,7 +129,7 @@ export class Flow {
         h('span.icon', { html: cupSvg(c.id, c.color) }), h('b', {}, c.name), this.mode === 'gp' && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) }));
     });
     const at = CUPS.findIndex((c) => c.id === this.cup), first = cups[at].disabled ? cups.find((b) => !b.disabled) : cups[at];
-    this.ui.open('cups', { sub: this._sub(), title: 'カップをえらぶ', back: () => this.carSelect(), focus: first, scenery: true }, h('div.row', {}, cups), now, shots);
+    this.ui.open('cups', { sub: this._sub(), title: 'カップをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.carSelect()), focus: first, scenery: true }, h('div.row', {}, cups), now, shots);
     look(CUPS[cups.indexOf(first)]);
   }
 
@@ -139,7 +142,7 @@ export class Flow {
     };
     const list = cup.courses.map(([id, label]) => {
       const ready = courseReady(id);
-      return shot(`button.shot${this.mirror ? '.flip' : ''}`, id, ready ? label : 'じゅんび中', { disabled: !ready, onfocus: () => look(id, label), onclick: () => { this.course = id; this.play(); } });
+      return shot(`button.shot${this.mirror ? '.flip' : ''}`, id, ready ? label : 'じゅんび中', { disabled: !ready, onfocus: () => look(id, label), onclick: () => { this.course = id; if (this.mode === 'online') this.online.pickCourse(id); else this.play(); } });
     });
     const at = Math.max(0, cup.courses.findIndex(([id]) => id === this.course && courseReady(id)));
     this.ui.open('courseList', { sub: this._sub(), title: 'コースをえらぶ', back: () => this.cupSelect(), focus: list[at], scenery: true }, now, h('div.shots', {}, list));
@@ -167,7 +170,7 @@ export class Flow {
   }
 
   /** やめて、選ぶ画面へ戻る */
-  leave() { if (this.mode === 'gp') this.cupSelect(); else this.courseSelect(); }
+  leave() { if (this.mode === 'online') this.online.leave(); else if (this.mode === 'gp') this.cupSelect(); else this.courseSelect(); }
 
   // ---------- レース後 ----------
   _table(rows, last) {
@@ -182,6 +185,7 @@ export class Flow {
   }
 
   finished(race) {
+    if (this.mode === 'online') { this.online.finished(race); return; }
     if (this.mode === 'time') return this._timeResult(race);
     const rows = race.results(), me = rows.find((r) => r.isPlayer);
     const next = this.gp ? [h('button.go', { onclick: () => this._standings(rows) }, 'つぎへ')]

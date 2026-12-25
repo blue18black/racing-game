@@ -254,6 +254,10 @@ export class ItemsView {
       if ((s.type === 'green' || s.type === 'red') && !s.held && !s.still) yaw = s.age * 13;
       if (s.type === 'blue') { yaw = time * (s.phase === 'drop' ? 20 : 11); size = 1.3; if (s.phase === 'hover') y += Math.sin(time * 9) * 0.07; if (s.phase === 'drop') rx = 0.35; }
       if (s.type === 'bomb' && !s.held && !s.still) size *= 1 + Math.max(0, Math.sin(s.age * s.age * 9)) * 0.16;
+      if (s.loose && s.still) {                         // 消える前に、ぷるぷる震えてふくらむ
+        const u = Math.min(1, Math.max(0, 1 - (CONFIG.items.looseLife - s.age) / 0.9));
+        size *= 1 + u * u * 0.45 + Math.sin(time * 38) * 0.1 * u; rz = Math.sin(time * 45) * 0.16 * u;
+      }
       this._put(this.shots[s.type], x, y, z, rx, yaw, rz, size);
       const ground = s.held || s.loc.y === undefined ? y : s.loc.y;
       if (y - ground < 7) this._put(this.shadows, x, ground + 0.04, z, 0, 0, 0, 0.5 * size);
@@ -304,6 +308,15 @@ export class ItemsView {
       if (e.type === 'coin') this._spray(e, 5, 3, { color: 0xffe14a, size: 0.42, life: 0.35, kind: KIND.STAR });
       if (e.type === 'bounce') this._spray(e, 5, 4, { color: 0xffffff, size: 0.25, life: 0.25 });
       if (e.type === 'break') this.fx.shards.burst(e.x, e.y + 0.4, e.z, 11, { colors: { banana: [0xffd21c, 0xfff0a8], red: [0xee1f1f, 0xfff6e2, 0xffcf7d], blue: [0x1a5cff, 0xfff6e2], bomb: [0x1b2036, 0xff8a1f] }[e.id] || [0x12b83e, 0xfff6e2, 0xffcf7d], speed: 6, up: 8, size: 0.5 });
+      if (e.type === 'pop') {                         // ポンと白い煙になって消える
+        const at = { x: e.x, y: e.y + 0.6, z: e.z };
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          P.spawn(at.x + Math.cos(a) * 0.3, at.y + rnd() * 0.5, at.z + Math.sin(a) * 0.3, Math.cos(a) * 3.6, 0.8 + Math.random() * 1.6, Math.sin(a) * 3.6, { color: 0xffffff, size: 0.75, life: 0.5, grow: 1.8, drag: 4, alpha: 0.9, kind: KIND.SMOKE });
+        }
+        this._spray(at, 7, 4.5, { color: [0xfff27a, 0xffffff], size: 0.5, life: 0.4, kind: KIND.STAR });
+        P.spawn(at.x, at.y, at.z, 0, 0, 0, { color: 0xffffff, size: 0.9, life: 0.28, grow: 9, alpha: 0.8, kind: KIND.RING });
+      }
       if (e.type === 'use' && e.id === 'thunder') this._ring(e, 0xffee6a, 60);
       if (e.type === 'use' && e.id === 'ink') this._spray(e, 16, 5, { color: [0x15131c, 0x3b1d66], size: 0.6, gravity: 6, life: 0.8 });
       if (e.type === 'orbit') this._ring(e, 0xffffff, 12);

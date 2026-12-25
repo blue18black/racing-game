@@ -36,5 +36,7 @@ export const loading = {
     draw();
   },
   tick(n = 1) { count += n; draw(); return paint(); },
-  finish() { count = total; draw(); $('loading').classList.add('done'); },
+  /** 読み終わった後に、一度押してもらう */
+  ask(text) { count = total; draw(); $('loadTip').textContent = text; $('loading').classList.add('ask'); },
+  finish() { count = total; draw(); $('loading').classList.remove('ask'); $('loading').classList.add('done'); },
 };

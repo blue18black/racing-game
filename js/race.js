@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { CpuDriver } from './cpu.js';
 import { Items } from './items.js';
+import { freeKart } from './netRace.js';
 
 const R = CONFIG.race;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -67,9 +68,10 @@ export class LapTracker {
 export class Race {
   /**
    * karts[0] がプレイヤー。
-   * options: grid=前から並ぶ順番(kartsの番号)、demo=全部CPUが走り続ける、solo=タイムアタック
+   * options: grid=前から並ぶ順番(kartsの番号)、demo=全部CPUが走り続ける、solo=タイムアタック、net=オンライン対戦の同期(netRace.js)
    */
-  constructor(track, karts, classId, { grid, demo = false, solo = false } = {}) {
+  constructor(track, karts, classId, { grid, demo = false, solo = false, net = null } = {}) {
+    this.net = net;
     this.demo = demo;
     this.track = track;
     this.karts = karts;
@@ -83,6 +85,7 @@ export class Race {
     this.messages = [];                 // 画面に出してほしいこと
     this.grid(karts, grid);
     if (demo) this.phase = 'race';
+    net?.attach(this);
     if (solo) { this.items.boxes = []; Object.assign(this.player, { item: 'mushroom3', count: 3 }); }
   }
 
@@ -92,11 +95,12 @@ export class Race {
     this.entries = karts.map((kart, i) => {
       const slot = order.indexOf(kart);
       const hw = this.track.pointAt(0).hw;
+      freeKart(kart);
       kart.placeAt(-R.gridFront - slot * R.gridGap, (slot % 2 ? 1 : -1) * hw * 0.36);
       kart.events.length = 0;
       kart.speedMul = 1;
-      const e = { kart, index: i, isPlayer: i === 0, laps: new LapTracker(this.track, this.demo ? 999 : R.laps), progress: 0, rank: slot + 1, slip: 0, finishTime: 0, driver: null };
-      if (i > 0 || this.demo) {                       // CPUは番号が小さいほど速い
+      const e = { kart, index: i, isPlayer: i === 0, laps: new LapTracker(this.track, this.demo ? 999 : R.laps), progress: 0, rank: slot + 1, slip: 0, finishTime: 0, driver: null, remote: this.net?.kind(i) === 'remote' };
+      if ((i > 0 || this.demo) && !e.remote) {                       // CPUは番号が小さいほど速い
         e.driver = new CpuDriver(kart, this.track, this.level, karts.length > 2 ? Math.max(0, i - 1) / (karts.length - 2) : 0);
         e.start = Math.random() < this.level.rocket ? 1 : 0;
       }
@@ -104,7 +108,7 @@ export class Race {
     });
     this.player = this.entries[0];
     this._rank();
-    this.items = new Items(this);
+    this.items = this.net ? this.net.items(this) : new Items(this);
   }
 
   /** アイテムを構えている間の↓は「後ろへ」の合図だけにして、ブレーキをかけない。↓を離すまで続く */
@@ -117,14 +121,17 @@ export class Race {
 
   step(dt, input) {
     this.time += dt;
-    if (this.phase === 'count') { this._countdown(input); return; }
+    this.net?.before(dt, input);
+    if (this.phase === 'count') { this._countdown(input); this.net?.after(); return; }
 
     for (const e of this.entries) {
+      if (e.remote) continue;                              // ほかの人の端末で動いている車
       if (!e.isPlayer) this._catchUp(e);
       e.kart.step(dt, e.driver ? e.driver.update(dt, this.karts) : this._drive(input));
     }
     this._collide();
     for (const e of this.entries) {
+      if (e.remote) continue;
       this._slipstream(dt, e);
       const what = e.laps.update(dt, e.kart);
       if (what === 'finish') this._finish(e);
@@ -132,6 +139,7 @@ export class Race {
     }
     this._rank();
     this.items.step(dt, input);
+    this.net?.after();
   }
 
   // ---------- カウントダウン ----------
@@ -144,7 +152,7 @@ export class Race {
     if (this.shown !== n + 1 && n < 3) { this.shown = n + 1; this.messages.push(['3', '2', '1'][n]); }
     // 空ぶかし。今のままGOになったときの結果を、車の見た目で知らせる
     this.player.kart.rev = this.pressedAt < 0 ? '' : this._startResult();
-    for (const e of this.entries) if (!e.isPlayer) e.kart.rev = t < S.beat * (e.start ? 1.1 : 2.4) + e.index * 0.06 ? '' : e.start ? 'good' : 'late';
+    for (const e of this.entries) if (!e.isPlayer && !e.remote) e.kart.rev = t < S.beat * (e.start ? 1.1 : 2.4) + e.index * 0.06 ? '' : e.start ? 'good' : 'late';
     if (n < 3) return;
 
     this.phase = 'race';
@@ -168,17 +176,18 @@ export class Race {
   // ---------- 差がつきすぎない補正 ----------
   _catchUp(e) {
     const C = CONFIG.cpu;
-    const gap = this.player.laps.finished ? 0 : this.player.progress - e.progress;   // プラス=CPUが後ろ
+    const lead = this.net ? this.entries.filter((o) => o.human && !o.laps.finished).sort((a, b) => b.progress - a.progress)[0] : this.player.laps.finished ? null : this.player;
+    const gap = lead ? lead.progress - e.progress : 0;   // プラス=CPUが後ろ
     const want = gap > 0 ? C.catchUp * clamp((gap - C.freeGap) / C.fullGap, 0, 1) : -C.waitUp * clamp((-gap - C.freeGap) / C.fullGap, 0, 1);
     e.kart.speedMul = e.driver.baseSpeed + want;
   }
 
   // ---------- 車どうしの衝突 ----------
   _collide() {
-    const C = CONFIG.collision, k = this.karts;
+    const C = CONFIG.collision, k = this.karts, judge = !this.net || this.net.host;       // 対戦では、攻撃の判定はホストだけがする
     for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) {
       const a = k[i], b = k[j];
-      if (a.rescue || b.rescue || a.flat || b.flat || (a.y > b.y ? a.y - b.y > b.tall : b.y - a.y > a.tall)) continue;
+      if (a.rescue || b.rescue || a.flat || b.flat || (!judge && a.remote && b.remote) || (a.y > b.y ? a.y - b.y > b.tall : b.y - a.y > a.tall)) continue;
       const cx = b.x - a.x, cz = b.z - a.z;
       if (Math.hypot(cx, cz) > a.halfW + a.halfL + b.halfW + b.halfL) continue;
       // 車体の箱どうし。重なりが一番浅い向きへ押し戻す。どれか1つの向きで離れていれば、当たっていない
@@ -193,19 +202,19 @@ export class Race {
       // 小さくなった車は、普通の大きさの車に踏まれてペタンコになる。踏んだ側はそのまま通り過ぎる
       if ((a.mini > 0) !== (b.mini > 0)) {
         const small = a.mini > 0 ? a : b;
-        if (!small.mighty && small.hit('flat')) continue;
+        if (!small.mighty && (!judge || small.hit('flat'))) continue;
       }
       // 重い側ほど動かされない
       const share = b.weight / (a.weight + b.weight);
-      a.x -= dx * over * share; a.z -= dz * over * share;
-      b.x += dx * over * (1 - share); b.z += dz * over * (1 - share);
+      if (!a.remote) { a.x -= dx * over * share; a.z -= dz * over * share; }
+      if (!b.remote) { b.x += dx * over * (1 - share); b.z += dz * over * (1 - share); }
       // 無敵の車に当たるとスピンする
-      for (const [p, q] of [[a, b], [b, a]]) if (p.mighty && !q.mighty) q.hit('spin');
+      if (judge) for (const [p, q] of [[a, b], [b, a]]) if (p.mighty && !q.mighty) q.hit('spin');
       const closing = (a.vx - b.vx) * dx + (a.vz - b.vz) * dz;
       if (closing <= 0) continue;
       const push = closing * (1 + C.bounce) + C.kick;
-      a.vx -= dx * push * share; a.vz -= dz * push * share;
-      b.vx += dx * push * (1 - share); b.vz += dz * push * (1 - share);
+      if (!a.remote) { a.vx -= dx * push * share; a.vz -= dz * push * share; }
+      if (!b.remote) { b.vx += dx * push * (1 - share); b.vz += dz * push * (1 - share); }
       const power = { power: closing, x: (a.x + b.x) / 2, y: a.y + 0.5, z: (a.z + b.z) / 2 };
       a.emit('bump', power); b.emit('bump', { ...power, quiet: true });
     }
@@ -242,6 +251,7 @@ export class Race {
   _finish(e) {
     this.finishers.push(e);
     e.finishTime = e.laps.time;
+    if (this.net) { this.finishers.sort((a, b) => a.finishTime - b.finishTime); e.item = null; e.roll = 0; }     // 知らせの届いた順ではなく、タイムの順
     if (e.isPlayer) {
       // ゴール後はCPUが代わりに運転する
       e.driver = new CpuDriver(e.kart, this.track, this.level, 0.5);
@@ -260,7 +270,7 @@ export class Race {
       let time = e.finishTime;
       if (!e.laps.finished) time = Math.max(e.laps.time, last) + Math.max(0.05, (total - e.progress) / (e.kart.topSpeed * 1.05) - Math.max(0, last - e.laps.time));
       last = time = Math.max(time, last);
-      return { rank: i + 1, index: e.index, car: e.kart.car.id, name: e.kart.car.name, isPlayer: e.isPlayer, time, points: R.points[i] || 0 };
+      return { rank: i + 1, index: e.index, car: e.kart.car.id, name: e.name || e.kart.car.name, isPlayer: e.isPlayer, time, points: R.points[i] || 0 };
     });
   }
 }

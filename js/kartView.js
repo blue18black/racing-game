@@ -3,7 +3,7 @@ import {
   CircleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Quaternion, SphereGeometry, Vector3,
 } from 'three';
 import { CONFIG } from './config.js';
-import { animateCar } from './models.js';
+import { animateCar, flattenWheels } from './models.js';
 import { itemGeometry, itemMaterial } from './itemModels.js';
 import { DriftBurst, Flame, KIND, TyreSpin, makeHeadlight } from './effects.js';
 
@@ -127,6 +127,11 @@ export class KartView {
 
     // ドリフト中の前輪は逆ハンドル
     animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed * dt);
+    if (this.flat > 0.01 || this.flapping) {                       // ペタンコの車輪は、薄い板になってパタパタ回る
+      this.flapping = this.flat > 0.01;
+      this.flap = (this.flap || 0) + dt * 15;
+      flattenWheels(this.car, this.flapping ? this.flat : 0, this.body.scale.y, this.flap);
+    }
 
     if (this.beam) {
       this.beamPower = damp(this.beamPower, k.grounded && !(k.bullet > 0) && !(k.spin > 0) && !k.rescue ? 0.5 : 0, 12, dt);

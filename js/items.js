@@ -59,9 +59,11 @@ export class Items {
       if (e.kart.bullet > 0) {
         this._dropAll(e);
         e.pressing = !!input.item;
-        if (e.rank === 1) e.kart.bullet = Math.min(e.kart.bullet, 0.8);      // 1位になったら早めに終わる
-      } else if (e.kart.spin > 0 || e.kart.rescue) this._dropAll(e);
+        if (e.rank === 1 && e.kart.bullet > 0.8) e.kart.give('bulletEnd');      // 1位になったら早めに終わる
+      } else if (e.kart.rescue) this._dropAll(e);
+      else if (e.kart.spin > 0) { e.armed = false; if (e.held) this._remove(e.held); }      // 回っている物は、攻撃を受けても残る
       else if (e.driver) this._cpu(dt, e);
+      else if (e.remote) { this._player(e, e.input); e.input.itemPressed = false; }
       else this._player(e, input);
     }
     for (const s of this.shots) if (!s.gone) this._move(dt, s);
@@ -74,17 +76,17 @@ export class Items {
   _pickUp(e) {
     const k = e.kart;
     if (k.rescue) return;
-    for (const b of this.boxes) {
+    for (const [i, b] of this.boxes.entries()) {
       if (b.wait > 0 || Math.abs(b.x - k.x) > 6 || Math.abs(b.z - k.z) > 6 || Math.abs(b.y - k.y) > 2.5 || distance(k, b.x, b.z) > I.boxReach) continue;
       b.wait = I.boxWait;
-      this.events.push({ type: 'box', x: b.x, y: b.y, z: b.z, row: b.row });
+      this.events.push({ type: 'box', i, x: b.x, y: b.y, z: b.z, row: b.row });
       if (!e.item && !e.roll && !e.laps.finished) e.roll = I.roulette;
     }
-    for (const c of this.coins) {
+    for (const [i, c] of this.coins.entries()) {
       if (c.wait > 0 || Math.abs(c.x - k.x) > 6 || Math.abs(c.z - k.z) > 6 || Math.abs(c.y - k.y) > 2.2 || distance(k, c.x, c.z) > 0.7) continue;
       c.wait = I.coinWait;
-      k.coins = Math.min(I.maxCoins, k.coins + 1);
-      this.events.push({ type: 'coin', x: c.x, y: c.y, z: c.z, player: e.isPlayer });
+      k.give('coin');
+      this.events.push({ type: 'coin', i, x: c.x, y: c.y, z: c.z, index: e.index, player: e.isPlayer });
     }
   }
 
@@ -130,27 +132,25 @@ export class Items {
     if (THROW.has(id)) { e.held = this._spawn(id, e); e.held.held = true; this._follow(e.held); return; }
     this.events.push({ type: 'use', id, x: k.x, y: k.y, z: k.z });
     if (GOOD.has(id)) this._power(id, k);
-    else if (id === 'bullet') k.startBullet();
+    else if (id === 'bullet') k.give('bullet');
     else if (id === 'blue') { const s = this._spawn('blue', e), out = k.reach + k.radius + 1; s.x += Math.sin(k.yaw) * out; s.z += Math.cos(k.yaw) * out; }
     else if (id === 'ink') {
-      for (const o of this.race.entries) if (o.rank < e.rank && !o.laps.finished && !o.kart.mighty) this.squids.push({ entry: o, t: 0, done: false });
+      for (const o of this.race.entries) if (o.rank < e.rank && !o.laps.finished && !o.kart.mighty) { this.squids.push({ entry: o, t: 0, done: false }); this.events.push({ type: 'squid', index: o.index }); }
     } else if (id === 'thunder') {
       this.miniReady = I.miniDelay;
       for (const o of this.race.entries) {
         if (o === e || o.laps.finished || !o.kart.hit('spin', 0.7)) continue;
         this._scatter(o);
         o.item = o.next = null; o.count = 0; o.roll = 0;
-        o.kart.guard = o.kart.spin;                                // すぐに踏まれるように、保護は短くする
-        o.kart.emit('zap');
         this.events.push({ type: 'bolt', index: o.index, player: o.isPlayer });
-        o.kart.mini = I.miniTime * (1.15 - o.rank * 0.06);         // 上の順位ほど長い
+        o.kart.give('mini', I.miniTime * (1.15 - o.rank * 0.06));   // 上の順位ほど長い
       }
     }
   }
 
   _power(id, k) {
-    if (id === 'mushroom') { k.addBoost(I.mushroomTime, 'orange'); k.mushroomAt = this.time; k.ink = Math.min(k.ink, 0.3); }       // スミは風で飛ぶ
-    else { k.star = I.starTime; k.mini = 0; k.ink = 0; }
+    k.give(id);
+    if (id === 'mushroom') k.mushroomAt = this.time - (k.lag || 0);      // 通信の遅れの分だけ、押したのは前
   }
 
   /** サンダーを受けて、持っている物を道にばらまく。残りの個数だけ落ちる */
@@ -189,7 +189,7 @@ export class Items {
       q.done = true;
       const k = q.entry.kart;
       if (k.mighty || k.rescue || q.entry.laps.finished) continue;
-      k.ink = I.inkTime;
+      k.give('ink');
       this.events.push({ type: 'squirt', index: q.entry.index });
     }
     if (this.squids.length) this.squids = this.squids.filter((q) => q.t < I.squidTime + 0.75);
@@ -238,7 +238,11 @@ export class Items {
   _move(dt, s) {
     s.age += dt;
     if (s.held) { this._follow(s); return; }
-    if (s.still) { if (s.age > I.bananaLife) this._remove(s); return; }
+    if (s.still) {
+      if (s.loose && s.age > I.looseLife) { this.events.push({ type: 'pop', id: s.type, x: s.x, y: s.y, z: s.z }); this._remove(s); }
+      else if (s.age > I.bananaLife) this._remove(s);
+      return;
+    }
     if (s.loose) {                                             // ばらまかれた物は、落ちた所に残る
       s.vy -= P.gravity * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);

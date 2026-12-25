@@ -128,7 +128,8 @@
   @keyframes rush { from { transform:scale(.95); opacity:0; } 45% { opacity:.8; } to { transform:scale(1.9); opacity:0; } }
   @media (prefers-reduced-motion:reduce) { #key img, .rush::before, .rush::after { animation:none; } }
   /* ロゴ。タイトルと読み込み画面で、同じ場所に同じ大きさで出す */
-  .logo { display:block; width:min(52vw,82vh); aspect-ratio:1400/805; filter:drop-shadow(0 1vmin 2.4vmin rgba(4,8,24,.5)); }
+  #loading.ask .loadRoad { visibility:hidden; } #loading.ask #loadTip { font-size:clamp(16px,4vmin,34px); animation:ask 1.1s ease-in-out infinite alternate; } @keyframes ask { to { opacity:.35; } }
+  .logo { display:block; width:min(52vw,82vh); aspect-ratio:1400/718; filter:drop-shadow(0 1vmin 2.4vmin rgba(4,8,24,.5)); }
   #loadTitle { min-height:1.3em; font-size:clamp(17px,4.6vmin,40px); text-shadow:0 2px 12px rgba(4,8,24,.8); } .photo .logo { display:none; } .photo #loadTitle { font-size:clamp(28px,9vmin,96px); font-style:italic; line-height:1.15; }
   .loadRoad { width:min(720px,82vw); }
   .loadRun { height:clamp(52px,15vmin,112px); transform:translateX(calc(var(--p) * 100%)); transition:transform .35s ease-out; }
@@ -176,6 +177,7 @@
   <div id="message"></div>
   <div id="wrongWay" hidden>逆走しています!</div>
 </div>
+<div id="tags"></div>
 <div id="iris"></div>
 
 <div id="touch">
@@ -212,7 +214,7 @@
 <script>
   // プログラム本体が届くまでの分(20%まで)。その先は js/loading.js が進める
   (() => {
-    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 55;
+    const box = document.getElementById('loading'), text = document.getElementById('loadText'), files = 58;
     let n = 0;
     new PerformanceObserver((list, self) => {
       if (box.classList.contains('real')) { self.disconnect(); return; }

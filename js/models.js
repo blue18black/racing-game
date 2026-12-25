@@ -1,5 +1,5 @@
 // 車モデルの読み込みと動き。形は tools/pack_cars.mjs が、一緒に動く部品ごとにまとめてある。
-import { AnimationMixer, Box3, BoxGeometry, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { AnimationMixer, Box3, BoxGeometry, BufferGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { CONFIG } from './config.js';
 import { itemMaterial } from './itemModels.js';
 import { loadPacked } from './loadModel.js';
@@ -113,7 +113,7 @@ function prepare(scene, clips, cfg, failed) {
       // 車軸(左右)の向きを、そのノード自身の座標に直しておく
       const b = new Box3().setFromObject(o, true).getSize(new Vector3());
       o.getWorldPosition(v);
-      wheels.push({ node: o, base, axis: new Vector3(1, 0, 0).applyQuaternion(inv), radius: o.userData.radius ? o.userData.radius * k : Math.max(0.05, b.y / 2), x: v.x, y: v.y, z: v.z, width: b.x });
+      wheels.push({ node: o, base, scale: o.scale.clone(), frame: o.parent.matrixWorld.clone(), axis: new Vector3(1, 0, 0).applyQuaternion(inv), radius: o.userData.radius ? o.userData.radius * k : Math.max(0.05, b.y / 2), x: v.x, y: v.y, z: v.z, width: b.x });
     }
   });
   size.multiplyScalar(k);
@@ -160,6 +160,27 @@ export function animateCar(car, distance, steer, time = 0, ratio = 0, rev = 0) {
     car.turn = (((car.turn + ((distance / r + rev) / (Math.PI * 2)) * car.cfg.pedal) % 1) + 1) % 1;
     car.mixer.setTime(car.turn * car.duration);
   }
+}
+
+const F = new Matrix4(), D = new Matrix4(), L = new Matrix4(), thin = new Vector3();
+/**
+ * ペタンコの間の車輪。車輪を1枚の板につぶし、板のままパタパタ回す。animateCar の後に呼ぶ。
+ * f はつぶれ具合(0〜1)、tall は車体を縦に縮めた倍率、turn は余分に回す角度
+ */
+export function flattenWheels(car, f, tall, turn) {
+  car.wheels.forEach((w, i) => {
+    w.node.matrixAutoUpdate = f <= 0.01;
+    if (f <= 0.01) return;
+    const a = w.axis, side = Math.abs(a.y) < 0.5 ? 'y' : 'z';                 // 車軸と直角の向きにつぶす
+    thin.copy(w.scale); thin[side] *= 1 - 0.93 * f;
+    w.node.quaternion.copy(w.base).multiply(spin.setFromAxisAngle(a, w.angle + turn + i * 0.8));
+    L.compose(w.node.position, w.node.quaternion, thin);
+    // 車体と一緒に縦に縮まないよう、車軸の位置で元の高さに戻し、地面から少し浮かせる
+    const c = 1 + (1 / tall - 1) * f, lift = (w.radius * 0.45) / tall - w.y;
+    D.makeScale(1, c, 1); D.elements[13] = w.y * (1 - c) + lift * f;
+    w.node.matrix.copy(F.copy(w.frame).invert()).multiply(D).multiply(w.frame).multiply(L);
+    w.node.matrixWorldNeedsUpdate = true;
+  });
 }
 
 function makeFallback() {

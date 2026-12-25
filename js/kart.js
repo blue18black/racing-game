@@ -48,6 +48,16 @@ export class Kart {
     this.emit('hit', { kind });
     return true;
   }
+  /** アイテムの効果を受け取る。対戦では、ホストが決めて各自の車に届く */
+  give(what, v) {
+    if (what === 'mushroom') { this.addBoost(I.mushroomTime, 'orange'); this.ink = Math.min(this.ink, 0.3); }       // スミは風で飛ぶ
+    else if (what === 'star') { this.star = I.starTime; this.mini = 0; this.ink = 0; }
+    else if (what === 'bullet') this.startBullet();
+    else if (what === 'bulletEnd') this.bullet = Math.min(this.bullet, 0.8);
+    else if (what === 'ink') this.ink = I.inkTime;
+    else if (what === 'coin') this.coins = Math.min(I.maxCoins, this.coins + 1);
+    else if (what === 'mini') { this.guard = this.spin; this.emit('zap'); this.mini = v; }                          // すぐに踏まれるように、保護は短くする
+  }
   /** 踏まれてペタンコになっている */
   get flat() { return this.spin > 0 && this.spinKind === 'flat'; }
   get mighty() { return this.star > 0 || this.bullet > 0; }
