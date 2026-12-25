@@ -138,7 +138,7 @@ div.shot.on::after, .shot:focus::after { box-shadow:inset 0 0 0 clamp(3px,.6vmin
 /* 表彰台 */
 #menu.podium { background:linear-gradient(rgba(7,14,38,.5),transparent 42%); }
 .podium main { align-items:center; justify-content:space-between !important; }
-.praise { text-align:center; text-shadow:0 3px 18px rgba(4,8,24,.7); animation:logo .6s 1.9s cubic-bezier(.2,1.5,.4,1) backwards; } .praise small, .praise span { display:block; font-size:clamp(12px,2.8vmin,26px); } .praise b { font-size:clamp(36px,12vmin,120px); color:var(--yellow); line-height:1.12; font-style:italic; }
+.praise { text-align:center; text-shadow:0 3px 18px rgba(4,8,24,.7); animation:logo .6s 1.9s cubic-bezier(.2,1.5,.4,1) backwards; } .praise small, .praise span { display:block; font-size:clamp(12px,2.8vmin,26px); } .praise b { display:inline-block; font-size:clamp(40px,13vmin,132px); line-height:1.25; font-style:italic; } .praise b.rich::before { -webkit-text-stroke-width:.05em; } .praise b.rich::after { animation:shine 1s 2.5s ease-in-out both; }
 .podium .buttons { animation:rise .4s 2.6s backwards; } .unlock { margin-top:auto; padding:.45em 1.6em; border-radius:6px; background:var(--gold); color:var(--ink); font-size:clamp(14px,3.4vmin,30px); animation:rise .4s 2.6s backwards; } .podium .unlock + .buttons { margin-top:0; }
 
 /* 縦画面 */

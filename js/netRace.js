@@ -2,7 +2,7 @@
 // ほかの車は、届いた位置と速度から「今いるはずの所」を計算して動かす。
 import { CONFIG } from './config.js';
 import { CpuDriver } from './cpu.js';
-import { Items } from './items.js';
+import { Items, weight } from './items.js';
 import { Kart } from './kart.js';
 
 const I = CONFIG.items, N = CONFIG.net, P = CONFIG.physics;
@@ -67,7 +67,7 @@ class MirrorItems extends Items {
     const l = this.track.locate(p.x, p.z, s.loc.i, s.loc);
     if (s.type === 'blue') { if (s.phase !== undefined) p.y += s.vy * dt; else if (!l.void) p.y = l.y; return; }
     const ground = l.void ? -Infinity : l.y;
-    if (p.y > ground + 0.1) { s.vy -= P.gravity * dt; p.y += s.vy * dt; }
+    if (p.y > ground + 0.1) { s.vy -= weight(s) * dt; p.y += s.vy * dt; }
     if (p.y < ground && p.y > ground - 2) { p.y = ground; s.vy = Math.max(0, s.vy); }
   }
 

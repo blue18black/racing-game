@@ -26,7 +26,20 @@
   :root { --text:"Game Text","Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Arial Rounded MT Bold","Yu Gothic UI","Meiryo",sans-serif; --title:"Game Title",var(--text); }
   #view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   [hidden] { display:none !important; }
-  .outline { -webkit-text-stroke:7px var(--ink); paint-order:stroke fill; }
+  .outline { -webkit-text-stroke:7px var(--ink); paint-order:stroke fill; text-shadow:0 .09em 0 var(--ink),0 .16em .12em rgba(4,8,24,.45); }
+  /* 豪華な文字。下から、厚みのある縁取り、ふち、ツヤのある面。data-t に同じ文字を入れて重ねる。色は --fill(面) --rim(ふち) --side(厚み) */
+  .rich { --rim:#fff; --side:#0a1a52; --fill:linear-gradient(#fff 8%,#c9ecff 34%,#5cb8ff 53%,#1f78f0 56%,#58b4ff 80%,#d4f1ff);
+    position:relative; color:var(--ink); -webkit-text-stroke:.2em var(--ink); paint-order:stroke fill; stroke-linejoin:round;
+    text-shadow:.01em .02em 0 var(--side),.02em .04em 0 var(--side),.03em .06em 0 var(--side),.04em .08em 0 var(--side),.05em .1em 0 var(--side),.06em .2em .16em rgba(4,8,24,.5); }
+  .rich::before, .rich::after { content:attr(data-t); position:absolute; inset:0 -.3em; padding:0 .3em; text-shadow:none; }
+  .rich::before { color:var(--rim); -webkit-text-stroke:.095em var(--rim); }
+  .rich::after { color:transparent; -webkit-text-stroke:0; background:linear-gradient(110deg,transparent 44%,rgba(255,255,255,.95) 49%,rgba(255,255,255,.95) 51%,transparent 56%) 130% 0/320% 100% no-repeat,var(--fill); -webkit-background-clip:text; background-clip:text; }
+  .gold { --side:#8a3c00; --fill:linear-gradient(#fffde0 8%,#ffec6b 30%,#ffc914 52%,#ff9500 55%,#ffc21a 76%,#fff2a0); }
+  .silver { --side:#33415f; --fill:linear-gradient(#fff 10%,#e6eef8 34%,#aebfd6 53%,#7f93b4 56%,#c3d1e4 78%,#fff); }
+  .bronze { --side:#5a2107; --fill:linear-gradient(#fff0dc 8%,#ffc08a 32%,#ee8743 53%,#c2571b 56%,#ef9350 78%,#ffdcb8); }
+  .fire { --side:#6b0a12; --fill:linear-gradient(#fff6b8 6%,#ffd23a 28%,#ff7a1a 52%,#ec2a1c 56%,#ff5a1f 78%,#ffc94a); }
+  .leaf { --side:#0c5a22; --fill:linear-gradient(#fdffd6 8%,#d3ff6b 32%,#6fe01e 53%,#26a925 56%,#76e233 78%,#e6ffa6); }
+  @keyframes shine { from { background-position:130% 0,0 0; } to { background-position:-30% 0,0 0; } }
 
   #hud { position:fixed; inset:0; pointer-events:none; }
   .viewer #hud, .viewer #touch { display:none; }
@@ -61,22 +74,24 @@
   @keyframes mine { 0% { opacity:.9; background:#fff; } 14% { opacity:.6; background:#160b33; } 60% { opacity:.45; background:#160b33; } 100% { opacity:0; background:#160b33; } }
   #zap { position:fixed; inset:0; pointer-events:none; box-shadow:inset 0 0 14vmin rgba(105,40,220,.75),inset 0 0 3vmin #fff27a; animation:blink .28s infinite alternate; }
   @keyframes flash { 0%,30% { opacity:.85; } 15% { opacity:.15; } 100% { opacity:0; } }
-  #rankBox { left:var(--safe-l); bottom:var(--safe-b); font-size:clamp(70px,21vmin,170px); font-style:italic; -webkit-text-stroke:14px var(--ink); paint-order:stroke fill; }
-  .touch #rankBox { bottom:auto; top:54px; font-size:clamp(54px,19vmin,90px); -webkit-text-stroke-width:10px; }
-  #rankBox small { color:inherit; font-size:.36em; margin:0 0 0 .1em; }
-  #rankBox[data-rank="1"] { color:var(--yellow); } #rankBox[data-rank="2"] { color:#dfe9f5; } #rankBox[data-rank="3"] { color:#ffab66; }
-  #rankBox.bump { animation:bump .35s; }
+  #rankBox { left:var(--safe-l); bottom:var(--safe-b); font-size:clamp(76px,23vmin,186px); font-style:italic; }
+  .touch #rankBox { bottom:auto; top:54px; font-size:clamp(58px,20vmin,96px); }
+  #rankBox .rich { display:inline-block; }
+  #rankBox small { color:var(--ink); font-size:.4em; margin:0 0 0 .3em; -webkit-text-stroke-width:.26em; }
+  #rankBox small::before { -webkit-text-stroke-width:.06em; }
+  #rankBox.bump { animation:rank .45s cubic-bezier(.2,.9,.3,1); } #rankBox.bump .rich::after { animation:shine .75s .12s ease-out both; }
+  @keyframes rank { 0% { transform:scale(1.7) rotate(-7deg); } 45% { transform:scale(.92) rotate(2deg); } 100% { transform:none; } }
   @keyframes bump { 40% { transform:scale(1.25); } }
   #minimap { position:absolute; right:var(--safe-r); top:74px; width:clamp(104px,25vmin,180px); aspect-ratio:1; }
   .viewer #pauseButton { display:none; }
   #pauseButton { position:fixed; right:var(--safe-r); top:10px; width:46px; height:46px; border:0; border-radius:50%; background:var(--glass); box-shadow:inset 0 0 0 2px rgba(255,255,255,.75); pointer-events:auto; cursor:pointer; }
   #pauseButton::before { content:""; display:block; width:12px; height:16px; margin:auto; border:solid #fff; border-width:0 4px; }
 
-  #message { position:absolute; left:0; right:0; top:27%; text-align:center; font-size:clamp(44px,14vmin,130px); font-style:italic; opacity:0; -webkit-text-stroke:12px var(--ink); paint-order:stroke fill; }
+  #message { position:absolute; left:0; right:0; top:27%; text-align:center; font-size:clamp(44px,14vmin,130px); line-height:1.25; font-style:italic; opacity:0; }
   #message.count { font-size:clamp(90px,32vmin,280px); top:18%; } #message.count.show { animation:count .95s both; }
   @keyframes count { 0%{opacity:0;transform:scale(2.4)} 18%,70%{opacity:1;transform:scale(1)} 100%{opacity:0;transform:scale(.6)} }
   #message.small { font-size:clamp(34px,10vmin,90px); }
-  #message.go { color:var(--yellow); } #message.final { color:#ff7a3d; }
+  #message.show::after { animation:shine .8s .22s ease-in-out both; }
   #message.show { animation:pop 1.5s both; }
   @keyframes pop { 0%{opacity:0;transform:scale(2.2)} 14%{opacity:1;transform:scale(.92)} 22%,72%{opacity:1;transform:scale(1)} 100%{opacity:0;transform:translateX(30vw)} }
   #wrongWay { position:absolute; left:50%; top:22%; transform:translateX(-50%); padding:.3em 1em; border-radius:999px; background:var(--red); border:6px solid #fff; font-size:clamp(26px,8vmin,64px); white-space:nowrap; animation:blink .5s infinite alternate; }
@@ -173,8 +188,8 @@
   <div id="bestBox" class="stat outline" hidden><small>ベスト</small><span id="best"></span></div>
   <canvas id="minimap"></canvas>
   <div id="speedBox" class="stat outline"><span id="speed">0</span><small>km/h</small></div>
-  <div id="rankBox" class="stat"><span id="rank">8</span><small>位</small></div>
-  <div id="message"></div>
+  <div id="rankBox" class="stat"><span id="rank" class="rich" data-t="8">8</span><small class="rich" data-t="位">位</small></div>
+  <div id="message" class="rich"></div>
   <div id="wrongWay" hidden>逆走しています!</div>
 </div>
 <div id="tags"></div>

@@ -159,6 +159,7 @@ export const CONFIG = {
     boxGap: 4.0,            // 箱どうしの間隔。間を通ると両方に触れる広さ
     boxWait: 0.6,             // 取られた箱が復活するまでの時間
     roulette: 2.2,          // 何が出るか決まるまでの時間
+    rouletteSkip: 1, rouletteStop: 0.2,   // 回り始めてからこの時間がたてば、アイテムボタンで止められる。押してから止まるまでの時間
     maxCoins: 10,
     coinSpeed: 0.007,       // コイン1枚で上がる最高速の割合
     coinLoss: 3,            // 攻撃を受けたり落ちたりしたときに失う枚数
@@ -181,12 +182,13 @@ export const CONFIG = {
     greenSpeed: 46, shellBounces: 3,     // ミドリこうらは、この回数だけ壁に当たると壊れる(アカは1回)
     redSpeed: 42, redTurn: 3.2,
     blueSpeed: 58, blueRadius: 5,
-    blueRise: 0.4, blueWait: 0.65, blueHeight: 2.3,       // 1位の真上に着くまでの時間、頭の上を飛ぶ時間、高さ
+    blueRise: 0.4, blueWait: 0.2,  blueHeight: 2.3,       // 1位の真上に着くまでの時間、頭の上を飛ぶ時間、高さ
     blueLift: 0.62, blueDip: 0.8, blueLiftHeight: 1.9, blueDrop: 0.3,   // 落ちる前に、沈んでためてから跳び上がる時間、沈む深さ、上がる高さ、落ちるのにかかる時間
     blueDodge: 0.06,        // 落ち始めのこの秒数前から当たるまでの間にキノコを使うと、よけられる
     orbitSpeed: 4.2,        // トリプルのこうら・バナナが車の周りを回る速さ(1秒の角度)
     squidTime: 1.05,        // イカが現れてからスミを吐くまで
-    throwSpeed: 20.5, throwRise: 21,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
+    throwSpeed: 34.5, throwRise: 33.2,   // バナナとバクダンを前へ投げる勢いと、上へ投げる勢い
+    throwGravity: 75, throwFall: 1.3,      // 投げた物にかかる重力と、落ちるときに強める倍率。車より重くして、すばやく落とす
     bombFuse: 2.7, bombRadius: 7.5,
     shotLife: 12, bananaLife: 60,
     looseLife: 8,           // サンダーで落ちた物が、ポンと消えるまでの時間
@@ -216,6 +218,7 @@ export const CONFIG = {
     closeTime: 0.8,         // 画面が閉じるまでの時間(先に0.3秒、落ちるところを見せる)
     dropTime: 1.05,         // 吊り下げて下ろす時間
     dropHeight: 5,
+    dashBefore: 0.3, dashAfter: 0.15, dashTime: 0.9,   // 着地の前後のこの時間にアクセルを押すと、この時間だけ加速
     backDistance: 4,        // 安全地点からどれだけ手前に戻すか
   },
 

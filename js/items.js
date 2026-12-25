@@ -6,6 +6,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mod = (a, n) => ((a % n) + n) % n;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 後ろに構えて盾にしたり、投げたりできるもの */
+/** 投げた物にかかる重力。ばらまかれた物は軽い */
+export const weight = (s) => (s.loose ? P.gravity : I.throwGravity * (s.vy < 0 ? I.throwFall : 1));
 const THROW = new Set(['banana', 'green', 'red', 'bomb']);
 /** 落ちているとき、触ると得をするもの */
 const GOOD = new Set(['mushroom', 'star', 'coin']);
@@ -110,6 +112,10 @@ export class Items {
   _player(e, input) {
     const press = input.itemPressed || (input.item && !e.pressing);
     e.pressing = !!input.item;
+    if (press && !e.orbit.length && !e.held && e.roll > I.rouletteStop && e.roll <= I.roulette - I.rouletteSkip) {      // ルーレットの早止め。早く決まるだけで、ねらうことはできない
+      e.next ||= this._draw(e); e.roll = I.rouletteStop;
+      return;
+    }
     if (e.orbit.length) {                                      // 回っている物は、押して離したときに1つ使う
       if (press) e.armed = true;
       if (e.armed && !input.item) { e.armed = false; this._fire(e, input.brake || input.itemBack); }
@@ -210,10 +216,10 @@ export class Items {
     const k = e.kart, fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
     e.held = null;
     s.held = false; s.age = 0;
-    if (s.type === 'banana' && back) {
+    if (back && (s.type === 'banana' || s.type === 'bomb')) {      // すぐ後ろの床に置く
       const l = this.track.locate(s.x, s.z, k.loc.i, s.loc);     // 空中で置いても、真下の地面に置く
       if (l.void) { this._remove(s); return; }
-      s.y = l.y; s.still = true; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z, index: e.index, back: true });
+      s.y = l.y; s.still = s.type === 'banana'; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z, index: e.index, back: true });
       return;
     }
     const dir = back ? -1 : 1, out = k.reach + k.radius + 0.9;
@@ -222,8 +228,7 @@ export class Items {
       s.vx = k.vx + fx * I.throwSpeed; s.vz = k.vz + fz * I.throwSpeed; s.vy = I.throwRise; s.y += 1;
       s.safe = 0.3;                                              // 手を離れたら、投げた本人もくらう
     } else if (s.type === 'bomb') {
-      const v = back ? -7 : I.throwSpeed;
-      s.vx = k.vx + fx * v; s.vz = k.vz + fz * v; s.vy = back ? 4 : I.throwRise; s.y += 1;
+      s.vx = k.vx + fx * I.throwSpeed; s.vz = k.vz + fz * I.throwSpeed; s.vy = I.throwRise; s.y += 1;
     } else {
       const v = (s.type === 'green' ? I.greenSpeed : I.redSpeed) * dir;
       s.vx = fx * v; s.vz = fz * v;
@@ -271,13 +276,13 @@ export class Items {
     s.yaw = Math.atan2(s.vx, s.vz);
     const ground = l.void ? -Infinity : l.y;
     if (s.type === 'bomb') {
-      s.vy -= P.gravity * dt; s.y += s.vy * dt;
-      if (s.y <= ground + 0.02 && s.y > ground - 2) { s.y = ground; const f = s.vy < -5 ? 0.55 : Math.exp(-2.2 * dt); s.vy = s.vy < -5 ? -s.vy * 0.35 : 0; s.vx *= f; s.vz *= f; }
+      s.vy -= weight(s) * dt; s.y += s.vy * dt;
+      if (s.y <= ground + 0.02 && s.y > ground - 2) { s.y = ground; const f = s.vy < -5 ? 0.55 : Math.exp(-2.2 * dt); s.vy = s.vy < -5 ? -s.vy * 0.26 : 0; s.vx *= f; s.vz *= f; }
       if (s.age > I.bombFuse) this._explode(s, I.bombRadius);
     } else if (s.type === 'banana') {
-      s.vy -= P.gravity * dt; s.y += s.vy * dt;
+      s.vy -= weight(s) * dt; s.y += s.vy * dt;
       if (s.vy < 0 && s.y <= ground && s.y > ground - 2) { s.y = ground; s.vx = s.vy = s.vz = 0; s.still = true; this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z }); }
-    } else if (s.y > ground + 0.4 || ground === -Infinity) { s.vy -= P.gravity * dt; s.y = Math.max(ground, s.y + s.vy * dt); }
+    } else if (s.y > ground + 0.4 || ground === -Infinity) { s.vy -= weight(s) * dt; s.y = Math.max(ground, s.y + s.vy * dt); }
     else { s.y = ground; s.vy = 0; }
     if (s.y < l.y - 8 || s.age > I.shotLife) this._remove(s);
   }
@@ -311,11 +316,11 @@ export class Items {
     if (!o || s.age > 45) { this._remove(s); return; }
     const k = o.kart, t = this.track;
     if (s.loc.s === undefined) t.locate(s.x, s.z, s.loc.i, s.loc);
-    if (k.rescue && Math.hypot(k.x - s.x, k.z - s.z) < 16) return;             // 救助中は近くで待つ
     this._chase(dt, s, k, I.blueSpeed, 5);
     s.x += s.vx * dt; s.z += s.vz * dt; s.yaw = Math.atan2(s.vx, s.vz);
     const l = t.locate(s.x, s.z, s.loc.i, s.loc);
-    if (!k.rescue && Math.hypot(k.x - s.x, k.z - s.z) < 7) { s.dive = o; s.fall = 0; return; }
+    const far = Math.hypot(k.x - s.x, k.z - s.z), gap = mod(k.loc.s - l.s + t.length / 2, t.length) - t.length / 2;
+    if (far < 7 || (gap < 0 && gap > -40 && far < 40)) { s.dive = o; s.fall = 0; return; }
     if (!l.void) s.y = Math.max(l.y, s.y + (l.y - s.y) * (1 - Math.exp(-10 * dt)));
     for (const e of this.race.entries) {
       const c = e.kart;
@@ -329,7 +334,7 @@ export class Items {
   _dive(dt, s) {
     const k = s.dive.kart;
     if (s.dive.laps.finished) { this._break(s); return; }
-    if (k.rescue) { s.dive = null; return; }
+    if (k.rescue?.phase === 'close') s.miss ||= { y: k.loc.y, vx: 0, vz: 0 };      // 相手がコースから落ちたら、その場で爆発する
     s.fall += dt;
     const up = Math.min(1, s.fall / I.blueRise), lift = Math.min(1, Math.max(0, (s.fall - I.blueRise - I.blueWait) / I.blueLift)), fall = s.fall - I.blueRise - I.blueWait - I.blueLift, drop = Math.max(0, fall / I.blueDrop);
     s.phase = drop > 0 ? 'drop' : lift > 0 ? 'lift' : 'hover';

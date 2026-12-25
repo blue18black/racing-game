@@ -85,7 +85,7 @@ export class Kart {
       speed: 0, steer: 0, grounded: true, airTime: 0,
       drift: 0, driftCharge: 0, driftLevel: 0, hopSteerTime: 0,
       boost: 0, trick: 0, trickReady: false, rampAir: false, trickBuffer: 0,
-      rescue: null, landTime: 9, hopWait: 0, rev: '', offroad: false, roughTime: 0, spin: 0, slipping: 0,
+      rescue: null, landTime: 9, hopWait: 0, rev: '', offroad: false, roughTime: 0, spin: 0, slipping: 0, landGrace: 0,
     });
     this.track.locate(this.x, this.z, p.i, this.loc);
     this.safe = { s, d };
@@ -110,7 +110,10 @@ export class Kart {
     this.savePrev();
     for (const t of ['star', 'ink', 'guard']) if (this[t] > 0) this[t] -= dt;
     if (this.mini > 0) { this.mini -= dt; this._scale(this.mini > 0 ? I.miniScale : 1); } else if (this.size < 1) this._scale(1);
+    this.pressAge = input.accel && !this.accelWas ? 0 : (this.pressAge ?? 9) + dt;      // アクセルを押し始めてからの時間
+    this.accelWas = !!input.accel;
     if (this.rescue) { this._rescueStep(dt); return; }
+    if (this.landGrace > 0) { this.landGrace -= dt; if (this.pressAge === 0) this._rescueDash(); }
     if (this.bullet > 0) { this._bulletStep(dt); return; }
 
     if (this.spin > 0) {
@@ -418,6 +421,14 @@ export class Kart {
       this.grounded = true;
       this.rescue = null;
       this.emit('rescueEnd');
+      this.landGrace = R.dashAfter;
+      if (this.pressAge <= R.dashBefore) this._rescueDash();
     }
   }
+
+  /** 着地に合わせてアクセルを押すと、加速して復帰する。押しっぱなしでは出ない */
+  _rescueDash() { this.landGrace = 0; this.addBoost(R.dashTime, 'rocket'); }
+
+  /** 吊り下げられてから着地の直後まで。スマホは右ボタンがアクセルになる */
+  get hanging() { return this.rescue?.phase === 'drop' || this.landGrace > 0; }
 }

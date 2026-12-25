@@ -28,6 +28,7 @@ export class Input {
     this.padHold = { dir: '', wait: 0 };
     this.touch = { steer: 0, jump: false, brake: false, item: false, back: false, used: false };
     this.padPrev = {};
+    this.hanging = false;           // コースアウトから復帰して、着地するまで(同上)
     this.starting = false;          // カウントダウン中(スマホは右ボタンがアクセルになる)
     this.override = null;           // 動作確認用
     this._keyboard();
@@ -124,9 +125,9 @@ export class Input {
     const key = (this._down('right') ? 1 : 0) - (this._down('left') ? 1 : 0);
     s.steer = Math.max(-1, Math.min(1, key || g.steer || t.steer));
     s.brake = this._down('brake') || g.brake || t.brake;
-    s.accel = this._down('accel') || g.accel || (this.starting ? t.jump : t.used && CONFIG.input.touchAutoAccel && !t.brake);
+    s.accel = this._down('accel') || g.accel || (this.starting || this.hanging ? t.jump : t.used && CONFIG.input.touchAutoAccel && !t.brake);
     s.jump = this._down('jump') || g.jump || t.jump;
-    if (this.queue.has('jump') && !this.starting) s.jumpPressed = true;   // 物理計算が受け取るまで残す
+    if (this.queue.has('jump') && !this.starting && !(this.hanging && t.used)) s.jumpPressed = true;   // 物理計算が受け取るまで残す
     s.item = this._down('item') || g.item || t.item;
     s.itemBack = t.back || g.down || this._down('down');
     s.pedal = t.brake;                 // 画面のブレーキボタンは、いつでもブレーキ

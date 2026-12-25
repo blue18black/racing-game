@@ -155,9 +155,10 @@ export class Hud {
     const { kart, laps, rank } = race.player;
     if (this.cache.rank !== rank) {
       this.cache.rank = rank;
-      $('rank').textContent = rank;
-      const box = $('rankBox');
-      box.dataset.rank = rank; box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump');
+      $('rank').textContent = $('rank').dataset.t = rank;
+      const box = $('rankBox'), color = ['gold', 'silver', 'bronze'][rank - 1] || '';
+      for (const el of box.children) el.className = `rich ${color}`;
+      box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump');
     }
     this._text('lap', `${Math.max(1, laps.lap)}/${laps.laps}`);
     this._text('time', formatTime(laps.time));
@@ -188,10 +189,10 @@ export class Hud {
 
   message(text, cls = '') {
     const m = $('message');
-    m.textContent = text;
-    m.className = '';
+    m.textContent = m.dataset.t = text;
+    m.className = 'rich';
     void m.offsetWidth;          // アニメーションを最初からやり直す
-    m.className = `show ${cls}`;
+    m.className = `rich show ${cls}`;
   }
 
   iris(closed) { $('iris').classList.toggle('closed', closed); }

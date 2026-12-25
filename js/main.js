@@ -230,8 +230,8 @@ async function boot() {
 
   // ---------- 毎フレーム ----------
   const MESSAGES = {
-    3: ['3', 'count'], 2: ['2', 'count'], 1: ['1', 'count'], go: ['GO!', 'go'], rocket: ['ロケットスタート!', 'go small'], stall: ['エンスト!', 'final small'],
-    lap: () => [`LAP ${race.player.laps.lap}`], final: ['FINAL LAP!', 'final'], finish: ['GOAL!', 'go'],
+    3: ['3', 'count fire'], 2: ['2', 'count gold'], 1: ['1', 'count leaf'], go: ['GO!', 'gold'], rocket: ['ロケットスタート!', 'fire small'], stall: ['エンスト!', 'silver small'],
+    lap: () => [`LAP ${race.player.laps.lap}`], final: ['FINAL LAP!', 'fire'], finish: ['GOAL!', 'gold'],
   };
   const idle = { accel: false, brake: false, steer: 0, jump: false, jumpPressed: false, item: false, itemPressed: false };
   function stepOnce(state) {
@@ -268,7 +268,8 @@ async function boot() {
     if (busy) { input.poll(); input.endFrame(); return; }
     watchFps(real);
     input.starting = where === 'race' && race.phase === 'count';
-    document.body.classList.toggle('starting', input.starting);
+    input.hanging = where === 'race' && race.phase === 'race' && game.kart.hanging;
+    document.body.classList.toggle('starting', input.starting || input.hanging);
     const state = input.poll();
     if (input.pressed('pause') && canPause()) setPaused($('pause').hidden);
     else ui.handle(input.menu, () => setPaused(false));

@@ -217,7 +217,7 @@ export class Flow {
     this.app.look('podium');
     await this.app.showroom.podium(rows.map((r) => r.car), rank);
     this.ui.open('podium', { wait: 1.2 },
-      h('div.praise', {}, h('small', {}, `${cup.name} ${CLASSES[this.classId].name}`), h('b', {}, rank === 1 ? '総合優勝!' : `総合${rank}位`),
+      h('div.praise', {}, h('small', {}, `${cup.name} ${CLASSES[this.classId].name}`), h(`b.rich.${['gold', 'silver', 'bronze'][rank - 1] || 'blue'}`, { 'data-t': rank === 1 ? '総合優勝!' : `総合${rank}位` }, rank === 1 ? '総合優勝!' : `総合${rank}位`),
         h('span', {}, rank <= 3 ? `${MEDAL[rank]}のトロフィーを手に入れた!${better ? '' : '(前の記録もそのまま)'}` : '3位以内でトロフィーがもらえます')),
       opened && h('div.unlock', {}, 'ミラーがえらべるようになりました!'),
       h('div.buttons', {}, h('button.go', { onclick: () => this.cupSelect() }, 'つぎへ')));
