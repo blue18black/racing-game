@@ -1,7 +1,6 @@
 // 音のまとめ役。効果音はその場で合成する。曲は audio/ のファイルを流す(一覧は songs.js)。
 import { save } from './save.js';
 import { RECORDED } from './songs.js';
-import { CONFIG } from './config.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -58,14 +57,6 @@ function chord(c, notes, { dur = 0.6, vol = 0.05, at = 0, from = 900, open = 520
 const kick = (c, vol = 0.6, at = 0) => { tone(c, { f: 160, to: 45, dur: 0.24, type: 'sine', vol, at }); hiss(c, { f: 3000, to: 900, dur: 0.02, vol: vol * 0.25, at }); };
 const keys = (c, notes, gap, o) => notes.forEach((f, i) => key(c, { f, at: i * gap, ...o }));
 
-/** 録音した短い音を流す。from は音の途中から始めるときの秒 */
-function clip(ctx, { buffer, head }, out, vol, at, from = 0) {
-  const src = ctx.createBufferSource(), g = ctx.createGain();
-  src.buffer = buffer; g.gain.value = vol; src.connect(g); g.connect(out);
-  src.onended = () => g.disconnect(); src.start(at, head + from);
-  return { src, g };
-}
-
 // ---------- 効果音の一覧 ----------
 export const SFX = {
   // メニュー
@@ -97,8 +88,13 @@ export const SFX = {
   coin: (c) => { key(c, { f: 988, dur: 0.18, vol: 0.09, ratio: 3.5, depth: 0.7 }); key(c, { f: 1319, dur: 0.6, at: 0.06, vol: 0.12, ratio: 3.5, depth: 0.7 }); hiss(c, { f: 9000, dur: 0.05, type: 'highpass', vol: 0.05 }); },
   coins: (c) => keys(c, [1175, 988, 1047, 784], 0.05, { dur: 0.28, vol: 0.07, ratio: 3.5, depth: 0.9 }),
   box: (c) => { hiss(c, { f: 3800, to: 6800, dur: 0.3, type: 'highpass', vol: 0.2 }); keys(c, [784, 1175, 1568], 0.035, { dur: 0.45, vol: 0.08, ratio: 3.5, depth: 0.8 }); },
-  // ルーレットが止まった音(audio/got.mp3)。回っている間の音は _spin
-  got: (c) => { if (c.clips.got) clip(c.ctx, c.clips.got, c.out, 0.62, c.t); },
+  tick: (c) => { hiss(c, { f: 2400, q: 3, dur: 0.04, vol: 0.7 }); key(c, { f: 660, dur: 0.09, vol: 0.36, depth: 0.6 }); },
+  // ルーレットが止まった「パン！」。はじける音と、下がる「ポン」と、短い和音を同時に鳴らす
+  got: (c) => {
+    hiss(c, { f: 2600, to: 1100, q: 0.6, dur: 0.13, vol: 1.7, attack: 0.001 }); hiss(c, { f: 6000, dur: 0.035, type: 'highpass', vol: 0.65, attack: 0.001 });
+    tone(c, { f: 620, to: 170, dur: 0.1, type: 'sine', vol: 0.7, attack: 0.001 });
+    keys(c, [880, 1109, 1319], 0, { dur: 0.28, vol: 0.18, attack: 0.001 });
+  },
   throw: (c, v = 1) => { hiss(c, { f: 700, to: 2600, dur: 0.2, vol: 0.34 * v }); tone(c, { f: 190, to: 330, dur: 0.12, type: 'sine', vol: 0.16 * v }); },
   pop: (c, v = 1) => { tone(c, { f: 210, to: 620, dur: 0.1, type: 'sine', vol: 0.5 * v }); hiss(c, { f: 1900, to: 700, dur: 0.09, vol: 0.28 * v }); },
   drop: (c, v = 1) => tone(c, { f: 420, to: 190, dur: 0.12, type: 'sine', vol: 0.28 * v }),
@@ -156,7 +152,7 @@ function engineNodes(ctx, out, noise, kind) {
 
 class Audio {
   constructor() {
-    this.ctx = null; this.want = null; this.playing = null; this.loops = {}; this.last = {}; this.clips = {}; this.spin = null; this.paused = false;
+    this.ctx = null; this.want = null; this.playing = null; this.loops = {}; this.last = {}; this.paused = false;
     this.volume = { bgm: 7, sfx: 7, ...save.sound };             // 0〜10
     const wake = () => this.unlock();
     for (const e of ['pointerdown', 'pointerup', 'keydown', 'touchend']) addEventListener(e, wake, { capture: true, passive: true });
@@ -184,7 +180,6 @@ class Audio {
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    for (const name of ['roulette', 'got']) this._clip(name);
     this._levels(true);                                           // 最初から設定の音量にする。1から下げると、音を消していても最初に一瞬鳴る
   }
 
@@ -214,26 +209,7 @@ class Audio {
       p.pan.value = clamp(pan, -1, 1); p.connect(out); setTimeout(() => p.disconnect(), 2500);
       out = p;
     }
-    SFX[name]({ ctx, t: t + 0.003, out, noise: this.noise, clips: this.clips }, gain);
-  }
-  /** 録音した効果音を読む。mp3 の頭には短い無音がつくので、鳴り始める所を覚えておく */
-  async _clip(name) {
-    try {
-      const { buffer } = await this._load(name), d = buffer.getChannelData(0);
-      let i = 0;
-      while (i < d.length && Math.abs(d[i]) < 0.02) i++;
-      this.clips[name] = { buffer, head: Math.max(0, i / buffer.sampleRate - 0.002) };
-    } catch { /* 読めなければ、その音なしで続ける */ }
-  }
-  /** ルーレットが回っている間の音。left は残りの秒。0 で止める */
-  _spin(left) {
-    const { ctx, spin } = this;
-    if (left > 0 && !this.paused) {
-      if (!spin && this.clips.roulette && ctx.state === 'running') this.spin = clip(ctx, this.clips.roulette, this.raceBus, 0.6, ctx.currentTime, Math.max(0, CONFIG.items.roulette - left));
-    } else if (spin) {
-      spin.g.gain.setTargetAtTime(0, ctx.currentTime, 0.008); spin.src.stop(ctx.currentTime + 0.06);
-      this.spin = null;
-    }
+    SFX[name]({ ctx, t: t + 0.003, out, noise: this.noise }, gain);
   }
 
   // ---------- 曲 ----------
@@ -250,7 +226,7 @@ class Audio {
       job.catch(() => files.delete(name));
     }
     files.set(name, job);
-    const long = [...files.keys()].filter((k) => RECORDED[k] && !RECORDED[k].once && k !== 'star');
+    const long = [...files.keys()].filter((k) => !RECORDED[k].once && k !== 'star');
     if (long.length > KEEP) files.delete(long[0]);
     return job;
   }
@@ -313,7 +289,7 @@ class Audio {
     this.stopRace();
     this.music(null);
     this.resume = null;
-    Object.assign(this, { song, final: false, starred: false, rolling: false, item: null, warnAt: 0, small: false, squids: 0 });
+    Object.assign(this, { song, final: false, starred: false, reel: -1, item: null, warnAt: 0, small: false, squids: 0 });
     this.kind = ENGINES[kart.car.id] || ENGINES['retro-car'];
   }
   _raceLoops() {
@@ -332,8 +308,8 @@ class Audio {
       spark: new Loop(ctx, this.raceBus, steady('highpass', 5200, 0.7)),
     };
   }
-  stopRace() { this._spin(0); for (const l of Object.values(this.loops)) l.stop(); this.loops = {}; }
-  pause(v) { this.paused = v; this._levels(); if (v) this._spin(0); }                 // 続きは、再開したときに残りの秒から鳴る
+  stopRace() { for (const l of Object.values(this.loops)) l.stop(); this.loops = {}; }
+  pause(v) { this.paused = v; this._levels(); }
 
   /** 合図。race.messages の1つずつ */
   message(m, race) {
@@ -403,12 +379,13 @@ class Audio {
       else if (['box', 'throw', 'drop', 'bounce', 'break', 'orbit', 'pop'].includes(e.type)) this.sfx(e.type, at);
       else if (e.type === 'hit') { if (Math.hypot(e.x - k.x, e.z - k.z) > 0.5) this.sfx('hit', { ...at, gain: at.gain * 0.6 }); }
     }
-    if (done) { this._spin(0); return; }
+    if (done) return;
 
-    // アイテムのルーレット
-    this._spin(me.roll);
-    if (!me.roll && this.rolling && me.item) this.sfx('got', mine);
-    this.rolling = me.roll > 0;
+    // アイテムのルーレット。絵が1つ進むたびに鳴る(hud.js の _reel と同じ進み方)
+    const reel = me.roll > 0 ? Math.floor(4 * me.roll ** 1.7) : -1;
+    if (reel !== this.reel && reel >= 0) this.sfx('tick', { gap: 0.03, ...mine });
+    if (reel < 0 && this.reel >= 0 && me.item) this.sfx('got', mine);
+    this.reel = reel;
     // ねらわれている警告。近いほど速く鳴る
     const threat = race.items.threat(me);
     if (threat && race.time > this.warnAt) { this.sfx('warn', mine); this.warnAt = race.time + clamp(threat.dist / 70, 0.17, 0.7); }

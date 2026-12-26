@@ -102,7 +102,7 @@ GitHub Pages では、リポジトリの Settings → Pages で `main` ブラン
 
 ## 音
 
-曲は `audio/` のファイルを流します。コース、メニュー、スター、結果発表の曲は Gemini で作ったものです。コース紹介、最終ラップの合図、勝ち負けの短い曲は、楽器の録音(MuseScore_General、MITライセンス、`audio/JINGLE-SAMPLES-LICENSE.md`)を使って `tools/make_jingles.py` で演奏したものです。効果音はプログラムで作っています。アイテムのルーレットの音(`audio/roulette.mp3` と `audio/got.mp3`)だけは、`tools/make_roulette.py` で作ったファイルです。最終ラップでは曲が速くなります。
+曲は `audio/` のファイルを流します。コース、メニュー、スター、結果発表の曲は Gemini で作ったものです。コース紹介、最終ラップの合図、勝ち負けの短い曲は、楽器の録音(MuseScore_General、MITライセンス、`audio/JINGLE-SAMPLES-LICENSE.md`)を使って `tools/make_jingles.py` で演奏したものです。効果音はすべてプログラムで作っています。最終ラップでは曲が速くなります。
 
 曲を差し替えるときは、`python tools/make_song.py 曲の名前 元のファイル` を実行します。曲の名前は `js/themes.js` の `song` と同じもの(ほかに `title`(タイトルからクラス選びまで)、`menu`(マシンを選ぶ画面から先)、`star`、`result`)です。余分を切り、つなぎ目を探し、音量をそろえて `audio/` に書き出します。スターのように短い間だけ鳴る曲は、最後に `short` を付けます。
 
