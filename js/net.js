@@ -56,11 +56,12 @@ export class Link {
     link.code = code;
     try {
       await new Promise((ok, ng) => {
+        let n = 0;
         const timer = setTimeout(() => ng(new Error('blocked')), 20000);
+        setTimeout(() => { if (n < 2) Link.exists(code).then((found) => { if (found === false && n < 2) { clearTimeout(timer); ng(new Error('nobody')); } }); }, 4000);       // 返事がないときは、部屋があるかを聞き直す
         peer.on('error', (e) => { if (e.type === 'peer-unavailable') { clearTimeout(timer); ng(new Error('nobody')); } });
         o.sure = peer.connect(to, { label: 'sure', reliable: true, serialization: 'json' });
         o.fast = peer.connect(to, { label: 'fast', reliable: false, serialization: 'raw' });
-        let n = 0;
         for (const c of [o.sure, o.fast]) { c.on('open', () => { if (++n === 2) { clearTimeout(timer); ok(); } }); c.on('error', () => {}); }
       });
     } catch (e) { link.close(); throw e; }
@@ -69,6 +70,24 @@ export class Link {
     link._listen(0, o);
     for (let i = 0; i < 6; i++) setTimeout(() => link._ping(), i * 120);
     return link;
+  }
+
+  /** その番号の部屋が今あるか。true=ある false=ない null=分からない。確かめるだけで、部屋には入らない */
+  static exists(code) {
+    return new Promise((done) => {
+      const peers = [], timers = [];
+      const end = (v) => { timers.forEach(clearTimeout); peers.forEach((p) => p.destroy()); peers.closed = true; done(v); };
+      const ask = async () => {
+        let peer; try { peer = await open(undefined); } catch { return; }
+        if (peers.closed) { peer.destroy(); return; }
+        peers.push(peer);
+        peer.on('error', (e) => { if (e.type === 'peer-unavailable') end(false); });
+        const c = peer.connect(PREFIX + code, { label: 'sure', reliable: true, serialization: 'json' });
+        c.on('open', () => end(true)); c.on('error', () => {});
+      };
+      for (const ms of [0, 3500, 7500, 12000]) timers.push(setTimeout(ask, ms));       // 中継所は、部屋がなくても返事をしないことがある。返事がなければ聞き直す
+      timers.push(setTimeout(() => end(null), 18000));
+    });
   }
 
   _accept(c) {

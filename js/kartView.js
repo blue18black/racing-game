@@ -181,6 +181,14 @@ export class KartView {
   /** アイテムを投げた */
   throwPose(back) { if (this.near && !this.done) this.car.rig?.rider.throwItem(back ? 'back' : 'front'); }
 
+  /** 置いた物や投げた物が、相手に当たった。くらっている間と、続けて当てたときは、やり直さない */
+  cheer() {
+    const k = this.kart, now = performance.now();
+    if (!this.near || this.done || k.spin > 0 || k.rescue || now - (this.cheerAt || -1e9) < 700) return;
+    this.cheerAt = now;
+    this.car.rig?.rider.cheer();
+  }
+
   /** 水面(溶岩、雲の海、流砂)に落ちた瞬間のしぶき */
   _splash(k) {
     const W = this.theme.water, y = this.pos.y, under = y < W.level + 0.2;

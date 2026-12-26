@@ -88,8 +88,13 @@ export const SFX = {
   coin: (c) => { key(c, { f: 988, dur: 0.18, vol: 0.09, ratio: 3.5, depth: 0.7 }); key(c, { f: 1319, dur: 0.6, at: 0.06, vol: 0.12, ratio: 3.5, depth: 0.7 }); hiss(c, { f: 9000, dur: 0.05, type: 'highpass', vol: 0.05 }); },
   coins: (c) => keys(c, [1175, 988, 1047, 784], 0.05, { dur: 0.28, vol: 0.07, ratio: 3.5, depth: 0.9 }),
   box: (c) => { hiss(c, { f: 3800, to: 6800, dur: 0.3, type: 'highpass', vol: 0.2 }); keys(c, [784, 1175, 1568], 0.035, { dur: 0.45, vol: 0.08, ratio: 3.5, depth: 0.8 }); },
-  tick: (c) => { hiss(c, { f: 2400, q: 3, dur: 0.03, vol: 0.13 }); key(c, { f: 660, dur: 0.06, vol: 0.05, depth: 0.6 }); },
-  got: (c) => { keys(c, [659, 880, 1109], 0.03, { dur: 0.7, vol: 0.12 }); chord(c, [440, 554, 659], { dur: 0.45, vol: 0.02 }); },
+  tick: (c) => { hiss(c, { f: 2400, q: 3, dur: 0.04, vol: 0.7 }); key(c, { f: 660, dur: 0.09, vol: 0.36, depth: 0.6 }); },
+  // ルーレットが止まった「パン！」。はじける音と、下がる「ポン」と、短い和音を同時に鳴らす
+  got: (c) => {
+    hiss(c, { f: 2600, to: 1100, q: 0.6, dur: 0.13, vol: 1.7, attack: 0.001 }); hiss(c, { f: 6000, dur: 0.035, type: 'highpass', vol: 0.65, attack: 0.001 });
+    tone(c, { f: 620, to: 170, dur: 0.1, type: 'sine', vol: 0.7, attack: 0.001 });
+    keys(c, [880, 1109, 1319], 0, { dur: 0.28, vol: 0.18, attack: 0.001 });
+  },
   throw: (c, v = 1) => { hiss(c, { f: 700, to: 2600, dur: 0.2, vol: 0.34 * v }); tone(c, { f: 190, to: 330, dur: 0.12, type: 'sine', vol: 0.16 * v }); },
   pop: (c, v = 1) => { tone(c, { f: 210, to: 620, dur: 0.1, type: 'sine', vol: 0.5 * v }); hiss(c, { f: 1900, to: 700, dur: 0.09, vol: 0.28 * v }); },
   drop: (c, v = 1) => tone(c, { f: 420, to: 190, dur: 0.12, type: 'sine', vol: 0.28 * v }),

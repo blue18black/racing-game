@@ -1,5 +1,9 @@
 # ポリゴンカート
 
+**▶ 今すぐ遊ぶ: https://polygon-kart.pages.dev/**
+
+(前のURL https://blue18black.github.io/racing-game/ でも遊べます。トロフィーやタイムの記録は、URLごとに別です)
+
 ブラウザで遊べる3Dカートレースゲームです。Three.js と素の JavaScript だけで作っていて、ビルドは不要です。
 
 タイトルから表彰台まで、16コースを音つきで遊べます。友達とのオンライン対戦もできます。

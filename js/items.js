@@ -236,6 +236,10 @@ export class Items {
       s.vx = fx * v; s.vz = fz * v;
       if (s.type === 'red' && !back) s.target = this._ahead(e);
     }
+    if (s.type === 'green' || s.type === 'red') {                // 台のそばで投げたとき、台の中から出ないように、投げた人の位置から調べる
+      s.from = { s: k.loc.s, d: k.loc.d };
+      if (k.loc.ramp > 0) { const l = this.track.locate(s.x, s.z, k.loc.i, s.loc); if (!l.void) s.y = Math.max(s.y, l.y); }
+    }
     this.events.push({ type: 'throw', x: s.x, y: s.y, z: s.z, index: e.index, back });
   }
 
@@ -271,9 +275,12 @@ export class Items {
     }
     if (s.type === 'blue') { this._blue(dt, s); return; }
     if (s.type === 'red' && s.target) this._chase(dt, s, s.target.kart, I.redSpeed, I.redTurn);
+    const was = s.from || { s: s.loc.s, d: s.loc.d };
+    s.from = null;
     s.x += s.vx * dt; s.z += s.vz * dt;
     const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
     this._bounce(s, l);
+    if (!s.gone && (s.type === 'green' || s.type === 'red')) this._rampSide(s, l, was);
     if (s.gone) return;
     s.yaw = Math.atan2(s.vx, s.vz);
     const ground = l.void ? -Infinity : l.y;
@@ -293,12 +300,34 @@ export class Items {
   _bounce(s, l) {
     const over = Math.abs(l.d) - (l.limit - 0.45);
     if (l.edge !== 0 || over <= 0 || over > 4) return;
-    const side = Math.sign(l.d), vn = (s.vx * l.rx + s.vz * l.rz) * side;
-    s.x -= l.rx * side * over; s.z -= l.rz * side * over;
+    const side = Math.sign(l.d);
+    this._reflect(s, l.rx * side, l.rz * side, over);
+  }
+
+  /** 向き (nx, nz) にある壁から over だけ押し戻し、はね返す */
+  _reflect(s, nx, nz, over) {
+    const vn = s.vx * nx + s.vz * nz;
+    s.x -= nx * over; s.z -= nz * over;
     if (vn <= 0) return;
-    s.vx -= 2 * l.rx * side * vn; s.vz -= 2 * l.rz * side * vn;
+    s.vx -= 2 * nx * vn; s.vz -= 2 * nz * vn;
     this.events.push({ type: 'bounce', x: s.x, y: s.y + 0.5, z: s.z });
     if (!s.loose && (s.type === 'red' || (s.type === 'green' && ++s.bounce >= I.shellBounces))) this._break(s);
+  }
+
+  /** ジャンプ台の横と後ろの面でも跳ね返る。was は1つ前の位置。低い所は乗り越え、正面からは台に乗る */
+  _rampSide(s, l, was) {
+    const t = this.track, R = 0.4;                               // R = こうらの半径
+    for (const r of t.ramps) {
+      const along = (v) => mod(v - r.s + t.length / 2, t.length) - t.length / 2, a = along(l.s), a0 = along(was.s ?? l.s), d = l.d - r.d, d0 = (was.d ?? l.d) - r.d;
+      const half = r.width / 2 + R, end = r.length + R;
+      if (a <= 0 || a >= end || Math.abs(d) >= half) continue;
+      if (s.y > l.y - l.ramp + r.height * Math.min(1, a / r.length) - 0.35) continue;       // 台の上にいるか、面が低い
+      if (a0 >= end && Math.abs(d0) < half) this._reflect(s, -l.tx, -l.tz, end - a);
+      else if (Math.abs(d0) >= half || half - Math.abs(d) < 0.9) { const side = Math.sign(Math.abs(d0) >= half ? d0 : d); this._reflect(s, -l.rx * side, -l.rz * side, half - d * side); }
+      else continue;
+      t.locate(s.x, s.z, l.i, l);
+      return;
+    }
   }
 
   /** 道なりに進み、近づいたら相手へまっすぐ向かう */
@@ -410,7 +439,7 @@ export class Items {
         if (Math.abs(s.x - k.x) > 6 || Math.abs(s.z - k.z) > 6 || distance(k, s.x, s.z) > 0.45) continue;
         if (s.held && this._shield(e, s)) break;                 // ほかの車が構えている物は、車に当たるときだけ防ぐ
         if (s.type === 'bomb') this._explode(s, I.bombRadius);
-        else if (!(k.guard > 0) || k.mighty) { this._hit(e, 'spin'); this._break(s); }
+        else if (!(k.guard > 0) || k.mighty) { this._hit(e, 'spin', false, s.loose ? null : s.owner); this._break(s); }
         else if (s.type === 'red' && !s.held) this._break(s);   // くらっている最中の相手に当たったアカは、割れるだけ
         else continue;
         break;
@@ -418,7 +447,12 @@ export class Items {
     }
   }
 
-  _hit(e, kind, force) { if (e.kart.hit(kind, undefined, force)) this.events.push({ type: 'hit', x: e.kart.x, y: e.kart.y, z: e.kart.z }); }
+  /** by = ガッツポーズする人。バナナ、ミドリ、アカが防がれずに当たったときだけ渡す。自分で当たったときは喜ばない */
+  _hit(e, kind, force, by) {
+    if (!e.kart.hit(kind, undefined, force)) return;
+    this.events.push({ type: 'hit', x: e.kart.x, y: e.kart.y, z: e.kart.z });
+    if (by && by !== e) this.events.push({ type: 'score', index: by.index });
+  }
   _break(s) { this.events.push({ type: 'break', id: s.type, x: s.x, y: s.y, z: s.z }); this._remove(s); }
   _remove(s) { s.gone = true; const e = s.owner; if (e.held === s) e.held = null; if (e.orbit.length) e.orbit = e.orbit.filter((o) => o !== s); }
 

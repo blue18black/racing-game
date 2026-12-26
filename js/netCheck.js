@@ -29,7 +29,7 @@ const KART = {
 const ITEM = {
   box: { ...POINT, i: many, row: maybe(many) }, coin: { ...POINT, i: maybe(many), index: maybe(seat) },
   orbit: POINT, bounce: POINT, hit: POINT, use: { ...POINT, id: one(...THINGS) }, pop: { ...POINT, id: maybe(one(...THINGS)) }, break: { ...POINT, id: one(...THINGS) },
-  squid: { index: seat }, squirt: { index: seat }, bolt: { index: seat },
+  squid: { index: seat }, squirt: { index: seat }, bolt: { index: seat }, score: { index: seat },
   drop: { ...POINT, index: maybe(seat), back: flag }, throw: { ...POINT, index: seat, back: flag }, explode: { ...POINT, id: one(...THINGS), radius: num(0, 15) },
 };
 

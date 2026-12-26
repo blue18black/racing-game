@@ -303,6 +303,7 @@ export class ItemsView {
     const P = this.fx.particles;
     for (const e of items.events) {
       if ((e.type === 'throw' || e.type === 'drop') && e.index >= 0) views[e.index]?.throwPose(e.back);
+      if (e.type === 'score' && e.index >= 0) views[e.index]?.cheer();
       if (e.type === 'box') {                         // 箱が虹色のガラスのように割れる
         this.fx.shards.burst(e.x, e.y, e.z, 20, { colors: [0xff5a8a, 0xffc93a, 0x6cf07a, 0x43c8ff, 0xa06bff, 0xffffff], speed: 8, up: 9, size: 0.6, spread: 0.8 });
         P.spawn(e.x, e.y, e.z, 0, 0, 0, { color: 0xffffff, size: 3.4, life: 0.13, alpha: 0.7, kind: KIND.GLOW });

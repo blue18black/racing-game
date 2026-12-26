@@ -32,22 +32,35 @@ export class Online {
   // ---------- 部屋を作る、入る ----------
   _nameField() { const el = h('input.field', { type: 'text', maxLength: 8, value: save.last.name || '', placeholder: 'プレイヤー', ariaLabel: 'なまえ', autocomplete: 'off', spellcheck: false, autocapitalize: 'off', oninput: () => save.remember({ name: el.value }) }); return el; }
 
-  /** さそうリンクから来たとき。名前を入れて押すだけで、部屋に入れる */
+  /** さそうリンクから来たとき。名前を入れて押すだけで、部屋に入れる。部屋がもうなければ、開いた時に知らせる */
   invited(code) {
     this.app.menu('title');
-    const name = this._nameField(), text = h('p.note', { role: 'status' });
+    const name = this._nameField(), text = h('p.note', { role: 'status' }), state = h('span', {}, '部屋をさがしています…'), mine = (this.visit = {});
     const go = h('button.go', { onclick: async () => {
       if (this.trying) return;
       const turn = (this.turn = (this.turn || 0) + 1);
       this.trying = go.disabled = true; text.textContent = 'つないでいます…'; text.classList.remove('bad');
       try { await this._join(code, turn); } catch (e) {
         if (turn !== this.turn) return;
+        if (e.message === 'nobody') { this._missing(code); return; }
         text.textContent = ERRORS[e.message] || ERRORS.offline; text.classList.add('bad'); go.disabled = false;
       } finally { if (turn === this.turn) this.trying = false; }
     } }, '部屋に入る');
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); name.blur(); } });
-    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.turn = (this.turn || 0) + 1; this.trying = false; this.menu(code); }, focus: go },
-      h('div.guest', {}, h('h2.rich.gold', { 'data-t': '一緒に遊ぼう!' }, '一緒に遊ぼう!'), h('p', {}, '友だちが部屋で待っています。', h('span', {}, '部屋', h('b', {}, code))), h('label.line', {}, h('b', {}, 'なまえ'), name), go), text);
+    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.visit = null; this.turn = (this.turn || 0) + 1; this.trying = false; this.menu(code); }, focus: go },
+      h('div.guest', {}, h('h2.rich.gold', { 'data-t': '一緒に遊ぼう!' }, '一緒に遊ぼう!'), h('p', {}, state, h('span', {}, '部屋', h('b', {}, code))), h('label.line', {}, h('b', {}, 'なまえ'), name), go), text);
+    Link.exists(code).then((found) => {
+      if (this.visit !== mine || this.trying || this.link) return;       // もう別の画面にいるか、入る所
+      if (found === false) this._missing(code); else state.textContent = found ? '友だちが部屋で待っています。' : '下のボタンで部屋に入れます。';
+    });
+  }
+
+  /** さそうリンクの部屋が、もうなかったとき */
+  _missing(code) {
+    this.visit = null;
+    const again = h('button', { onclick: () => this.invited(code) }, 'もう一度さがす'), make = h('button.go', { onclick: () => this.menu() }, '自分で部屋をつくる');
+    this.ui.open('list online', { art: true, title: 'オンライン', back: () => this.menu(), focus: make },
+      h('div.guest', { role: 'alert' }, h('h2.lost', {}, '部屋が見つかりませんでした'), h('p', {}, '友だちが部屋を閉じたみたいです。', h('br', {}), '新しいリンクを送ってもらうか、自分で部屋をつくって遊ぼう!'), make, again));
   }
 
   menu(code = '', note = '') {
