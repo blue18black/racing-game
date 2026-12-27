@@ -6,11 +6,25 @@ const loader = new GLTFLoader();
 
 /** 縮めたファイルを1つ読む。url は 'models/pack/...bin' */
 export async function loadPacked(url) {
-  // 公開先は「10分は手元の古いファイルでよい」と返すので、毎回新しいか確かめる(変わっていなければ送り直されない)
-  const res = await fetch(url, { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
-  const data = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const file = await download(url).catch(() => download(url));          // 1回だけ、やり直す
+  const data = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   return unpack(await loader.parseAsync(data, ''));
+}
+
+const STALL = 10000;                               // この時間、何も届かなければ、止まったとみなす
+async function download(url) {
+  const stop = new AbortController(), parts = [];
+  let timer;
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), STALL); };
+  wait();
+  try {
+    // 公開先は「10分は手元の古いファイルでよい」と返すので、毎回新しいか確かめる(変わっていなければ送り直されない)
+    const res = await fetch(url, { cache: 'no-cache', signal: stop.signal });
+    if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+    const from = res.body.getReader();
+    for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); wait(); }
+    return new Blob(parts);
+  } finally { clearTimeout(timer); }
 }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => (v / 255) ** 2);

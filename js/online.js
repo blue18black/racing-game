@@ -47,7 +47,7 @@ export class Online {
       } finally { if (turn === this.turn) this.trying = false; }
     } }, '部屋に入る');
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); name.blur(); } });
-    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.visit = null; this.turn = (this.turn || 0) + 1; this.trying = false; this.menu(code); }, focus: go },
+    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.visit = null; this._cancel(); this.menu(code); }, focus: go },
       h('div.guest', {}, h('h2.rich.gold', { 'data-t': '一緒に遊ぼう!' }, '一緒に遊ぼう!'), h('p', {}, state, h('span', {}, '部屋', h('b', {}, code))), h('label.line', {}, h('b', {}, 'なまえ'), name), go), text);
     Link.exists(code).then((found) => {
       if (this.visit !== mine || this.trying || this.link) return;       // もう別の画面にいるか、入る所
@@ -86,7 +86,7 @@ export class Online {
     };
     const buttons = [h('button.go', { onclick: () => go((turn) => this._create(turn), '部屋を作っています…') }, '部屋をつくる'), h('button.go', { onclick: enter }, '部屋に入る')];
     for (const el of [name, digits]) el.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); if (el === digits) enter(); else el.blur(); });
-    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this.turn++; this.trying = false; this.flow.modeSelect(); }, focus: buttons[code ? 1 : 0] },
+    this.ui.open('list online', { art: true, title: 'オンライン', back: () => { this._cancel(); this.flow.modeSelect(); }, focus: buttons[code ? 1 : 0] },
       h('label.line', {}, h('b', {}, 'なまえ'), name),
       h('div.line', {}, h('b', {}, 'はじめる人'), buttons[0]),
       h('div.line', {}, h('b', {}, 'さそわれた人'), digits, buttons[1]), text);
@@ -124,7 +124,7 @@ export class Online {
 
   /** 部屋から出る */
   leave(note = '') {
-    this._endRace();
+    this._endRace(); clearTimeout(this.limit);
     this.link?.close(); this.link = null; this.racing = false; this.players = [];
     this.menu('', note);
   }
@@ -132,6 +132,8 @@ export class Online {
     if (!this.link) return;
     if (this.players.length) this.leave(ERRORS[why]); else { this.refuse?.(new Error(why)); this.link = null; }
   }
+  /** つないでいる途中でやめる。部屋に自分だけ残らないように、線も切る */
+  _cancel() { this.turn = (this.turn || 0) + 1; this.trying = false; this.link?.close(); this.link = null; }
   _endRace() { clearTimeout(this.auto); this.net?.stop(); this.net = null; this.gp = null; this._clearTags(); }
 
   // ---------- 待合室 ----------
@@ -294,14 +296,18 @@ export class Online {
   /** 自分がゴールした後 */
   finished(race) {
     $('pause').hidden = true;
-    if (this.rows) { this._show(); return; }
+    if (this.rows) return;                                          // もう結果を見ている
     const left = race.entries.filter((e) => e.human && !e.laps.finished).length;
     this.ui.open('result wait', { wait: 0.6 }, h('div.card', {}, h('h2', {}, `${race.player.rank}位でゴール`), h('p', {}, left ? `あと${left}人が走っています。結果が出るまでお待ちください` : '結果を集計しています')));
   }
 
+  /** 読み込んでいる間にレースが終わっていたとき */
+  late() { if (this.rows) this._show(); }
+
   _result(rows) {
     const net = this.net;
     if (!net || this.rows) return;
+    net.over = true;
     this.rows = rows.filter((r) => net.slots[r.gid]).map((r, i) => ({ ...r, index: r.gid, rank: i + 1, car: net.slots[r.gid].car, name: net.slots[r.gid].name, id: net.slots[r.gid].id, isPlayer: r.gid === net.my, points: CONFIG.race.points[i] || 0 }));
     if (this.isHost) {
       for (const r of this.rows) { const p = this.players.find((q) => q.id === r.id); if (p) p.points += r.points; }

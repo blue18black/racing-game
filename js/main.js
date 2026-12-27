@@ -7,7 +7,7 @@ import { Input } from './input.js';
 import { ChaseCamera, IntroCamera } from './camera.js';
 import { formatTime } from './race.js';
 import { Hud } from './hud.js';
-import { ITEM_FILES, loadItemModels } from './itemModels.js';
+import { ITEM_FILES, loadItemModels, remakeShine } from './itemModels.js';
 import { loading } from './loading.js';
 import { FINE, preloadCar } from './models.js';
 import { makeIcons } from './itemsView.js';
@@ -17,6 +17,7 @@ import { Showroom } from './showroom.js';
 import { Ui, h, volumeButtons } from './ui.js';
 import { Flow } from './flow.js';
 import { runModelViewer, runThumbs } from './debug.js';
+import { allowInstall } from './install.js';
 import { startTuning } from './tune.js';
 import { THEMES } from './themes.js';
 
@@ -72,12 +73,13 @@ async function boot() {
 
   /** 必要ならレース場を作り直す。作っている間は「よみこみ中」を出す */
   async function build(def, classId, cars, fine) {
+    const id = ++loadId;                                       // 前の読み込みが残っていても、後から割り込ませない
     if (stage?.same(def, classId, cars, fine)) return true;
-    const id = ++loadId;
     const next = await Stage.load(def, classId, cars, (n) => loading.tick(ready-- > 0 ? 0 : n), fine);
     if (id !== loadId) { next.dispose(); return false; }        // 待っている間に別の画面へ進んだ
-    stage?.dispose();
+    const old = stage;
     stage = next;
+    old?.dispose();
     Object.assign(game, { stage, track: stage.track, scene: stage.scene, karts: stage.karts, kart: stage.karts[0], views: stage.views, view: stage.views[0] });
     stage.start({ demo: true });
     stage.views.forEach((v) => v.update(0, 1, 0));
@@ -109,37 +111,14 @@ async function boot() {
       if (where === 'menu') return;
       enter('menu');
     },
-    look(kind) { enter('show'); audio.music(kind === 'podium' ? 'podium' : 'menu'); },
     /** レースを始める。setup = { def, classId, cars, options, best, intro, canRestart } */
     async race(s) {
-      setup = s;
-      const mine = (net = s.net || null);
-      const left = () => {                                     // 待っている間に部屋を出た
-        if (mine === net && !mine?.closed) return false;
-        if (!net || mine === net) uncover();
-        return true;
-      };
-      ui.close();
-      enter('intro');
-      audio.music(null);
-      await cover(s.cars.length, s.title, s.cars[0], s.photo);
-      if (left()) return;
-      audio.prepare(THEMES[s.def.theme].song);
-      if (!await build(s.def, s.classId, s.cars, FINE) || left()) return;
-      begin(s.options);
-      hud.setTrack(stage.track, s.best);
-      document.body.classList.toggle('solo', !!s.options.solo);
-      if (mine) {                                              // 全員の準備ができるのを待つ
-        $('loadTip').textContent = 'みんなの準備ができるのを待っています…';
-        mine.loaded();
-        await mine.ready;
-        if (left()) return;
+      try { await go(s); } catch (e) {                         // 読み込み中で止まったままにしない
+        console.error(e);
+        if (setup === s) trouble('読み込みに失敗しました。もう一度お試しください');
       }
-      introCamera.start(stage);
-      audio.music('intro');
-      s.intro();
-      uncover();
     },
+    look(kind) { enter('show'); audio.music(kind === 'podium' ? 'podium' : 'menu'); },
     skipIntro() {
       if (where !== 'intro') return;
       introCamera.end();
@@ -148,9 +127,47 @@ async function boot() {
       enter('race');
       hud.setTrack(stage.track, setup.best);
       chase.reset(stage.views[0]);
+      if (net?.over) flow.online.late();                       // 読み込んでいる間に、レースが終わっていた
     },
     restart,
   };
+  /** 続けられないことが起きたとき。知らせて、選ぶ画面へ戻る */
+  function trouble(text) {
+    loadId++; paused = false;
+    $('pause').hidden = true;
+    uncover();
+    if (free) { location.search = ''; return; }
+    flow.trouble(text);
+  }
+  async function go(s) {
+    setup = s;
+    const mine = (net = s.net || null);
+    const left = () => {                                     // 待っている間に部屋を出た
+      if (mine === net && !mine?.closed) return false;
+      if (!net || mine === net) uncover();
+      return true;
+    };
+    ui.close();
+    enter('intro');
+    audio.music(null);
+    await cover(s.cars.length, s.title, s.cars[0], s.photo);
+    if (left()) return;
+    audio.prepare(THEMES[s.def.theme].song);
+    if (!await build(s.def, s.classId, s.cars, FINE) || left()) return;
+    begin(s.options);
+    hud.setTrack(stage.track, s.best);
+    document.body.classList.toggle('solo', !!s.options.solo);
+    if (mine) {                                              // 全員の準備ができるのを待つ
+      $('loadTip').textContent = 'みんなの準備ができるのを待っています…';
+      mine.loaded();
+      await mine.ready;
+      if (left()) return;
+    }
+    introCamera.start(stage);
+    audio.music('intro');
+    s.intro();
+    uncover();
+  }
   const flow = new Flow(app);
   game.flow = flow;
 
@@ -213,6 +230,11 @@ async function boot() {
     camera.updateProjectionMatrix();
   };
   addEventListener('resize', resize);
+  // スマホでは、別のアプリを使っている間に、描いたものが端末に消されることがある。戻ってきたら、映り込みと影を作り直す
+  $('view').addEventListener('webglcontextrestored', () => setTimeout(() => {
+    remakeShine(renderer, [stage?.scene, showroom.scene]);
+    renderer.shadowMap.needsUpdate = true;
+  }));
   resize();
   let frames = 0, span = 0, before = null, hold = 0, slow = 0;    // before = 解像度を下げる前の状態、slow = 遅い状態が続いた回数
   const watchFps = (dt) => {
@@ -263,7 +285,14 @@ async function boot() {
   }
 
   const tagSpot = new Vector3();
-  let last = performance.now();
+  let last = performance.now(), broken = 0;
+  /** 1コマの失敗でゲームを止めない。続くときは、選ぶ画面へ戻る */
+  function safeFrame(now) {
+    try { frame(now); broken = 0; } catch (e) {
+      if (broken++ < 3) console.error(e);
+      if (broken === 60) trouble('うまく動かなくなったため、レースを中止しました');
+    }
+  }
   function frame(now) {
     const real = (now - last) / 1000;
     last = now;
@@ -295,7 +324,7 @@ async function boot() {
       race.items.events.length = 0;
       if (stage.party.popped) audio.sfx('firework');
       if (stage.splashed && racing) audio.sfx('splash');
-      if (racing) { chase.rear = !!state.rear; chase.holding = race.items.shots.some((s) => s.held && s.owner === race.player); chase.update(dt, stage.views[0], time); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
+      if (racing) { chase.rear = !!state.rear; chase.holding = race.items.shots.some((s) => s.held && s.owner === race.player); chase.update(dt, stage.views[0], time); input.grip(race.items.grip(race.player)); hud.update(race); if (overTimer > 0 && (overTimer -= dt) <= 0) finished(); }
       else if (net) { introCamera.update(dt); if (net.clock() >= 0) app.skipIntro(); }
       else if (introCamera.update(dt)) app.skipIntro();
     }
@@ -334,7 +363,8 @@ async function boot() {
     }
     loading.finish();
   }
-  renderer.setAnimationLoop(frame);
+  renderer.setAnimationLoop(safeFrame);
+  allowInstall();
   if (free) audio.prepare(THEMES[stage.def.theme].song);
 }
 

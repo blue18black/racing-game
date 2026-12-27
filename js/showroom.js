@@ -83,8 +83,9 @@ export class Showroom {
     this.mode = 'podium'; this.want = null; this.car = null; this.time = 0;
     this.disc.visible = this.turn.visible = false;
     this.stand.clear();
+    const turn = (this.shows = (this.shows || 0) + 1);
     const cars = await Promise.all(ids.slice(0, 3).map((id) => loadCar(id, FINE)));
-    if (this.mode !== 'podium') return;
+    if (this.mode !== 'podium' || turn !== this.shows) return;
     this.heroes = cars.map((car, i) => {
       const x = [0, -2.7, 2.7][i], h = [1.5, 1.05, 0.7][i], g = new Group(), color = METAL[i + 1];
       const block = new Mesh(new BoxGeometry(2.6, h, 2.6), new MeshLambertMaterial({ color }));

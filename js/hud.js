@@ -65,6 +65,7 @@ export class Hud {
   setTrack(track, best = null) {
     this.track = track;
     this.cache = {};
+    this.blown = this.inked = 0;
     // 前のレースの文字や光を片づける。残すと、画面を戻したときに「GOAL!」などがもう一度動く
     $('message').className = 'rich'; $('message').textContent = $('message').dataset.t = '';
     $('flash').className = '';
@@ -81,7 +82,15 @@ export class Hud {
     at.forEach(([x, y, size], i) => {
       const b = document.createElement('i');
       b.style.cssText = `left:${x}%;top:${y}%;width:${size}vmin;background-image:url(${art[i % 4]});--flip:${i % 3 === 1 ? -1 : 1};animation-delay:${i * 0.035}s,${0.3 + (i % 4) * 0.25}s`;
+      // 風で飛ぶときの向き。走っていく先(画面の真ん中の少し上)から外へ
+      const out = Math.atan2(y - 40, x - 50 || 1), way = `--a:${out.toFixed(2)}rad;--d:${85 + (i % 3) * 14}vmax;--late:${((i * 7) % 10) * 0.024}s`;
+      b.style.cssText += `;${way}`;
       $('ink').append(b);
+      for (let n = 0; n < 2; n++) {                    // ちぎれて、あとを追うしずく
+        const s = document.createElement('b'), side = (n ? 1 : -1) * size * 0.16;
+        s.style.cssText = `left:calc(${x}% - ${(Math.sin(out) * side).toFixed(1)}vmin);top:calc(${y}% + ${(Math.cos(out) * side).toFixed(1)}vmin);width:${2.4 + ((i + n) % 3) * 1.1}vmin;${way}`;
+        $('ink').append(s);
+      }
     });
   }
 
@@ -117,7 +126,12 @@ export class Hud {
       box.classList.toggle('max', k.coins >= CONFIG.items.maxCoins);
       box.classList.remove('up', 'down'); void box.offsetWidth; box.classList.add(up ? 'up' : 'down');
     }
-    const ink = k.ink > 0 ? (k.ink > 1.2 ? 'on' : k.ink > 0.3 ? 'on fade' : 'on gone') : '';
+    // キノコとスターでは、風で外へ飛んでいく。スミの残り時間より長く動くので、動き終わるまで続ける
+    const wind = k.rush > 0 || k.star > 0, t0 = race.time;
+    if (wind && !this.blown && (k.ink > 0 || this.inked > 0)) { this.blown = t0; $('ink').style.setProperty('--wait', this.inked > 0 ? '0s' : '.24s'); }       // 加速中に浴びたら、付いてすぐ飛ぶ
+    if (this.blown && (t0 > this.blown + 1.3 || t0 < this.blown || k.rescue || (k.ink > 1 && !wind))) this.blown = 0;
+    this.inked = this.blown ? 0 : Math.max(0, k.ink);
+    const ink = this.blown ? 'on blow' : k.ink > 0 ? (k.ink > 1.2 ? 'on' : k.ink > 0.3 ? 'on fade' : 'on gone') : '';
     if (this.cache.ink !== ink) { this.cache.ink = ink; $('ink').className = ink; }
     const small = k.mini > 0;
     if (this.cache.small !== small) { this.cache.small = small; $('zap').hidden = !small; }
@@ -165,7 +179,6 @@ export class Hud {
     }
     this._text('lap', `${Math.max(1, laps.lap)}/${laps.laps}`);
     this._text('time', formatTime(laps.time));
-    this._text('speed', String(Math.round(Math.abs(kart.speed) * 3.6)));
     this._item(race);
     const wrong = laps.wrongWay;
     if (this.cache.wrong !== wrong) { this.cache.wrong = wrong; $('wrongWay').hidden = !wrong; }

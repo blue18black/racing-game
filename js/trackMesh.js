@@ -89,7 +89,7 @@ export function buildTrackScene(scene, track, theme) {
       l.mesh.geometry = l.top && (!at || LOD.level > 1) && d < l.close + (now === l.top ? 6 : 0) ? l.top : d < l.reach * k + (now === l.near ? 8 : 0) ? l.near : l.far;
     }
   };
-  const dispose = () => { surfaces.map.dispose(); for (const l of lods) { l.top?.dispose(); l.near.dispose(); l.far.dispose(); } };
+  const dispose = () => { surfaces.map.dispose(); for (const l of lods) { if (l.top) l.top.dispose(); l.near.dispose(); l.far.dispose(); } };
   return { root, terrainHeight: terrain.heightAt, setDetail, dispose, update: (time, camera) => {
     surfaces.time.value = time % 3000;
     if (camera) { const p = camera.position; setDetail(p); for (const m of grass) { const s = m.boundingSphere; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) - s.radius < (FINE && LOD.level ? 88 : 55); } }

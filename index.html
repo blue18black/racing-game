@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- 動かしてよいプログラムと、つないでよい相手。ここに無いものはブラウザが止める。下の importmap を書きかえたら、sha256 も直す(ブラウザのエラーに正しい値が出る) -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-1wgHFejNb2/+XCbTlgvXDolkWS+4L9hBvWl4VBwaLg0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' data: blob: https://0.peerjs.com wss://0.peerjs.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-1wgHFejNb2/+XCbTlgvXDolkWS+4L9hBvWl4VBwaLg0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; connect-src 'self' data: blob: https://0.peerjs.com wss://0.peerjs.com; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#2f8ff0">
 <title>ポリゴンカート</title>
@@ -12,7 +12,8 @@
 <meta property="og:title" content="ポリゴンカート"><meta property="og:description" content="ブラウザですぐ遊べる3Dカートレース。35台のマシンと16コース、友だちとのオンライン対戦も。">
 <meta property="og:url" content="https://polygon-kart.pages.dev/"><meta property="og:image" content="https://polygon-kart.pages.dev/img/card.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
+<link rel="icon" href="img/app/192.png"><link rel="apple-touch-icon" href="img/app/apple.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ポリゴンカート"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script type="importmap">
 { "imports": { "three": "./js/vendor/three.module.min.js", "three/addons/": "./js/vendor/addons/" } }
 </script>
@@ -56,9 +57,6 @@
   .stat small { font-size:.52em; margin-right:.3em; color:var(--yellow); }
   #lapBox { left:var(--safe-l); top:16px; font-size:clamp(26px,5.4vmin,46px); }
   #timeBox { right:calc(var(--safe-r) + 58px); top:16px; font-size:clamp(22px,4.6vmin,40px); }
-  #speedBox { right:var(--safe-r); bottom:var(--safe-b); font-size:clamp(30px,7vmin,60px); }
-  .touch #speedBox { right:auto; left:50%; transform:translateX(-50%); font-size:clamp(24px,7vmin,44px); }
-  #speedBox small { color:#fff; font-size:.38em; margin:0 0 0 .3em; }
   #coinBox { display:inline-block; margin-left:.7em; }
   #coinBox::before { content:""; display:inline-block; width:1.15em; height:1.15em; margin:-.2em .12em -.25em 0; background:var(--coin) center/contain no-repeat; }
   #coinBox.max { color:var(--yellow); } #coinBox.up { animation:bump .25s; } #coinBox.down { animation:drop .5s; }
@@ -69,9 +67,17 @@
   .itemIcon { position:absolute; inset:4%; width:92%; height:92%; pointer-events:none; }
   #warn { position:absolute; left:50%; bottom:calc(var(--safe-b) + 6px); width:clamp(54px,11vmin,84px); aspect-ratio:1; margin-left:calc(clamp(54px,11vmin,84px) / -2); border-radius:50%; background:#fff; border:6px solid var(--red); animation:blink var(--near,.4s) infinite alternate; }
   #warn::after { content:"!"; position:absolute; right:-10px; top:-16px; font-size:34px; color:var(--red); -webkit-text-stroke:6px #fff; paint-order:stroke fill; }
-  .touch #warn { bottom:calc(var(--safe-b) + 52px); }
+  .touch #warn { bottom:calc(var(--safe-b) + 6px); }
   #ink { position:fixed; inset:0; overflow:hidden; opacity:0; transition:opacity .2s; pointer-events:none; display:none; }
   #ink.on { opacity:1; display:block; } #ink.fade { opacity:0; transition:opacity 1.2s; } #ink.gone { opacity:0; transition:opacity .28s; }
+  /* キノコやスターの風で飛ぶ。1つずつ少しずれて、外へ引きのばされながら流れ、しずくがあとを追う。--a=流れる向き --d=流れる距離 */
+  #ink.blow { opacity:1; transition:none; }
+  #ink.on.blow i { animation:blow .78s calc(var(--wait) + var(--late)) cubic-bezier(.5,0,.85,.6) both; } #ink.blow b { display:block; animation:drop2 .7s calc(var(--wait) + var(--late)) cubic-bezier(.4,0,.8,.7) both; }
+  #ink b { display:none; position:absolute; aspect-ratio:1; translate:-50% -50%; border-radius:50%; background:radial-gradient(circle at 38% 30%,#5b6170 0 9%,#101018 30%); }
+  @keyframes blow { 0% { transform:rotate(var(--a)) scale(1) rotate(calc(var(--a) * -1)) scaleX(var(--flip)); opacity:1; }
+    28% { transform:rotate(var(--a)) translateX(2vmin) scale(1.16,.88) rotate(calc(var(--a) * -1)) scaleX(var(--flip)); opacity:1; }
+    62% { opacity:.92; } 100% { transform:rotate(var(--a)) translateX(var(--d)) scale(2.3,.34) rotate(calc(var(--a) * -1)) scaleX(var(--flip)); opacity:0; } }
+  @keyframes drop2 { 0%,18% { transform:rotate(var(--a)) scale(0); opacity:1; } 45% { transform:rotate(var(--a)) translateX(calc(var(--d) * .16)) scale(1.5,.8); opacity:1; } 100% { transform:rotate(var(--a)) translateX(calc(var(--d) * 1.15)) scale(4.5,.35); opacity:.5; } }
   #ink i { position:absolute; aspect-ratio:1; translate:-50% -50%; background:center/100% 100% no-repeat; transform:scaleX(var(--flip)); }
   #ink.on i { animation:inkIn .26s cubic-bezier(.2,1.5,.5,1) backwards,drip 6s ease-in forwards; }
   @keyframes drip { from { transform:scaleX(var(--flip)); } to { transform:translateY(8vmin) scale(var(--flip),1.16); } }
@@ -123,6 +129,14 @@
   #btnItem[data-state="full"] { background:#fff; border-color:#ff8a1f; opacity:1; }
   #btnItem .reel { clip-path:circle(50%); } #btnItem:is([data-state="full"],[data-state="rolling"]) .label { display:none; }
 
+  /* 後ろに構えたままにするボタン。構えている間は、アイテムボタンが前投げ、このボタンが後ろ投げになる */
+  #btnKeep { right:calc(var(--safe-r) + 232px); bottom:calc(var(--safe-b) + 92px); width:80px; height:80px; padding:0; background:rgba(255,255,255,.6); font-size:13px; line-height:1.25; opacity:0; pointer-events:none; transition:opacity .15s,background-color .15s; }
+  #btnKeep:not([data-state=""]) { opacity:1; pointer-events:auto; background:#fff; border-color:#ff8a1f; } #btnKeep .back { display:none; } #btnKeep:is([data-state="keep"],[data-state="orbit"]) { background:#ffb74a; }
+  #btnKeep:is([data-state="keep"],[data-state="orbit"]) .set { display:none; } #btnKeep:is([data-state="keep"],[data-state="orbit"]) .back { display:inline; }
+  #btnItem .front { display:none; } .keeping #btnItem { background:var(--yellow); border-color:#ff8a1f; opacity:1; } .keeping #btnItem .front { display:block; } .keeping #btnItem :is(.label,.reel) { display:none; }
+
+  @media (max-width:760px) { #btnItem { right:calc(var(--safe-r) + 122px); width:84px; height:84px; } #btnKeep { right:calc(var(--safe-r) + 212px); width:68px; height:68px; font-size:12px; } }
+
   .ready, .starting .run { display:none; } .starting .ready { display:inline; }
 
   .panel { position:fixed; inset:0; display:grid; place-items:center; background:rgba(7,14,38,.6); }
@@ -164,7 +178,7 @@
   #loadText { margin-top:.25em; font-size:clamp(16px,3.6vmin,30px); font-variant-numeric:tabular-nums; text-shadow:0 2px 8px rgba(4,8,24,.8); }
   #loadTip { min-height:2.6em; max-width:min(760px,90vw); font-size:clamp(12px,2.7vmin,19px); font-weight:800; line-height:1.5; text-shadow:0 1px 8px rgba(4,8,24,.9); }
   #rotate { display:none; }
-  @media (orientation:portrait) { .logo { width:80vw; } .touch #speedBox { bottom:170px; } .touch:not(.viewer) #rotate { display:block; position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); padding:12px 20px; border-radius:20px; background:rgba(27,42,74,.85); font-size:15px; white-space:nowrap; pointer-events:none; animation:gone .5s 5s forwards; } }
+  @media (orientation:portrait) { .logo { width:80vw; } .touch:not(.viewer) #rotate { display:block; position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); padding:12px 20px; border-radius:20px; background:rgba(27,42,74,.85); font-size:15px; white-space:nowrap; pointer-events:none; animation:gone .5s 5s forwards; } }
   @keyframes gone { to { opacity:0; visibility:hidden; } }
 
   #tune { position:fixed; left:10px; top:74px; z-index:5; width:280px; max-height:calc(100vh - 90px); overflow:auto; padding:10px 12px; border-radius:16px; background:rgba(255,255,255,.92); color:var(--ink); font-size:12px; }
@@ -196,7 +210,6 @@
   <div id="timeBox" class="stat outline"><span id="time">0:00.000</span></div>
   <div id="bestBox" class="stat outline" hidden><small>ベスト</small><span id="best"></span></div>
   <canvas id="minimap"></canvas>
-  <div id="speedBox" class="stat outline"><span id="speed">0</span><small>km/h</small></div>
   <div id="rankBox" class="stat"><span id="rank" class="rich" data-t="8">8</span><small class="rich" data-t="位">位</small></div>
   <div id="message" class="rich"></div>
   <div id="wrongWay" hidden>逆走しています!</div>
@@ -207,7 +220,8 @@
 <div id="touch">
   <div id="steerPad"><div id="steerKnob"></div></div>
   <button id="btnJump" class="hold" data-hold="jump" tabindex="-1"><span class="run">ジャンプ<br>ドリフト</span><span class="ready">アクセル</span></button>
-  <button id="btnItem" class="hold" data-hold="item" tabindex="-1"><span class="reel"><img class="itemIcon" alt="" hidden><img class="itemIcon" alt="" hidden></span><span class="label">アイテム</span></button>
+  <button id="btnItem" class="hold" data-hold="item" tabindex="-1"><span class="reel"><img class="itemIcon" alt="" hidden><img class="itemIcon" alt="" hidden></span><span class="label">アイテム</span><span class="front">前へ<br>なげる</span></button>
+  <button id="btnKeep" class="hold" data-state="" tabindex="-1"><span class="set">かまえる</span><span class="back">後ろへ<br>なげる</span></button>
   <button id="btnBrake" class="hold" data-hold="brake" tabindex="-1">ブレーキ</button>
 </div>
 <div id="hudButtons"><button id="pauseButton" aria-label="一時停止" tabindex="-1"></button></div>

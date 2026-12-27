@@ -111,6 +111,9 @@ export class Items {
   }
 
   // ---------- 使う ----------
+  /** 手元の様子。can=後ろに構えられる held=構えている orbit=回っている */
+  grip(e) { return e.orbit.length ? 'orbit' : e.held ? 'held' : !e.roll && THROW.has(e.item) ? 'can' : ''; }
+
   _player(e, input) {
     const press = input.itemPressed || (input.item && !e.pressing);
     e.pressing = !!input.item;

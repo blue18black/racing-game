@@ -56,7 +56,7 @@ export class Flow {
   modeSelect() {
     this.app.menu('title');
     const list = Object.entries(MODES).map(([id, m], i) => h('button.big', { style: `--c:${m.color};--i:${i}`, onclick: () => { this.mode = id; if (id === 'online') this.online.menu(); else this.classSelect(); } }, h('img', { src: `img/modes/${id}.webp`, alt: '', draggable: false }), h('b', {}, m.name), h('small', {}, m.text)));
-    this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ'));
+    this.ui.open('list modes', { art: true, title: 'モードをえらぶ', back: () => this.title(), focus: list[Object.keys(MODES).indexOf(this.mode)] }, list, h('div.extra', {}, h('button.sound', { onclick: () => this.soundSelect() }, 'おとの大きさ')));
   }
 
   soundSelect() {
@@ -109,7 +109,10 @@ export class Flow {
     this.app.menu();
     this.gp = null;
     const online = this.mode === 'online', whole = this.mode === 'gp' || (online && this.online.set.gp), shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
-    let cards = [], at = 0;
+    let cards = [], at = 0, picked = false, finger = false, tapped = null;
+    // タッチでは、1回目で選ぶだけにする。同じ所をもう一度押すか「けってい」で決まる。マウスとキーは、乗せた時に選んであるので1回で決まる
+    const touch = (e) => { finger = e.pointerType !== 'mouse'; };
+    const sure = (key) => { const ok = !finger || tapped === key; finger = false; tapped = key; return ok; };
     const show = (i) => {
       const cup = cupOf(this.cup), [id, label] = cup.courses[at = i], best = this.mode === 'time' && save.best(this.classId, id);
       cards.forEach((el, n) => el.classList.toggle('on', n === i));
@@ -121,26 +124,30 @@ export class Flow {
       save.remember({ cup: this.cup });
       if (this.mode === 'online') this.online.pickCourse(id); else this.play();
     };
+    const go = h('button.go', { tabIndex: -1, onclick: () => (whole ? decide() : choose(cupOf(this.cup).courses[at][0])) }, 'けってい');
+    const pick = (i) => { this.ui.scenery.stop(); picked = true; go.disabled = false; show(i); };
+    const decide = () => { save.remember({ cup: this.cup }); if (online) this.online.pickCup(this.cup); else this.startCup(); };
     const look = (c) => {                                            // カップに合わせたら、そのカップのコースを並べて、風景を順番に見せる
       if (shots.dataset.cup !== c.id) {
         this.cup = shots.dataset.cup = c.id;
         cards = c.courses.map(([id, label], i) => (whole ? shot('div.shot', id, label, {})
-          : shot('button.shot', id, courseReady(id) ? label : 'じゅんび中', { disabled: !courseReady(id), onfocus: () => { this.ui.scenery.stop(); show(i); }, onclick: () => choose(id) })));
+          : shot('button.shot', id, courseReady(id) ? label : 'じゅんび中', { disabled: !courseReady(id), onpointerdown: touch, onfocus: () => pick(i), onclick: () => { const ok = sure(id); pick(i); if (ok) choose(id); } })));
         shots.replaceChildren(...cards);
         row.current = cups[CUPS.indexOf(c)];
         cups.forEach((b) => b.classList.toggle('on', b === row.current));
-        at = 0;
+        at = 0; picked = false; go.disabled = !whole;
       }
+      if (picked) return;                                              // 選んだコースを見ている間は、写真を送らない
       show(at);
       this.ui.scenery.every(3800, () => show((at + 1) % cards.length));
     };
     const cups = CUPS.map((c) => h('button.cup', {
       disabled: !whole && !c.courses.some(([id]) => courseReady(id)),
-      onfocus: () => look(c),
-      onclick: () => { look(c); if (whole) { save.remember({ cup: c.id }); if (online) this.online.pickCup(c.id); else this.startCup(); } else cards.find((b) => !b.disabled).focus(); },
+      onpointerdown: touch, onfocus: () => look(c),
+      onclick: () => { const byHand = finger, ok = sure(c.id); look(c); if (whole) { if (ok) decide(); } else if (!byHand) cards.find((b) => !b.disabled).focus(); },
     }, h('span.icon', {}, cupArt(c.id)), h('b', {}, c.name), whole && !online && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) })));
     const row = h('div.row', {}, cups), mine = cups[CUPS.findIndex((c) => c.id === this.cup)], first = mine.disabled ? cups.find((b) => !b.disabled) : mine;
-    this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : 'コースをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.carSelect()), focus: first, scenery: true }, row, now, shots);
+    this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : 'コースをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.carSelect()), focus: first, scenery: true }, row, h('div.pickRow', {}, now, go), shots);
     look(CUPS[cups.indexOf(first)]);
     if (onCourse && !whole) cards[cupOf(this.cup).courses.findIndex(([id]) => id === this.course)]?.focus();
   }
@@ -166,6 +173,14 @@ export class Flow {
   }
 
   /** やめて、選ぶ画面へ戻る */
+  /** 続けられなくなったとき。知らせて、選びなおせる所へ戻る */
+  trouble(text) {
+    if (this.mode === 'online' && this.online.link) { this.online.leave(text); return; }
+    this.app.menu('title');
+    this.gp = null;
+    this.ui.open('list online', { art: true, title: 'お知らせ', back: () => this.modeSelect() }, h('div.guest', { role: 'alert' }, h('p', {}, text), h('button.go', { onclick: () => this.modeSelect() }, 'モードをえらぶ')));
+  }
+
   leave() { if (this.mode === 'online') this.online.leave(); else this.cupSelect(true); }
 
   // ---------- レース後 ----------
@@ -212,9 +227,11 @@ export class Flow {
   }
 
   async _podium(rows) {
+    if (!this.gp) return;                                          // 続けて2回押された
     const rank = rows.findIndex((r) => r.isPlayer) + 1, cup = cupOf(this.cup), had = save.mirrorOpen;
     const better = save.addTrophy(this.classId, this.cup, rank), opened = !had && save.mirrorOpen;
     this.gp = null; this.rivals = null;
+    this.ui.close();
     this.app.look('podium');
     await this.app.showroom.podium(rows.map((r) => r.car), rank);
     this.ui.open('podium', { wait: 1.2 },

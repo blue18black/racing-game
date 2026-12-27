@@ -15,12 +15,22 @@ const geometries = {};
 export let itemMaterial = null;
 export const itemGeometry = (id) => geometries[id];
 
+function shine(renderer) {
+  const pmrem = new PMREMGenerator(renderer), map = pmrem.fromScene(studio(), 0.03).texture;
+  pmrem.dispose();
+  return map;
+}
+/** 映り込みの絵が消えたときに作り直す */
+export function remakeShine(renderer, scenes) {
+  const old = itemMaterial.envMap, now = shine(renderer);
+  itemMaterial.envMap = now;
+  for (const s of scenes) s?.traverse((o) => { for (const m of [o.material].flat()) if (m?.envMap === old) m.envMap = now; });
+}
+
 /** onLoad は、1つ読み終わるごとに呼ばれる */
 export const ITEM_FILES = FILES.length;
 export async function loadItemModels(renderer, onLoad = () => {}) {
-  const pmrem = new PMREMGenerator(renderer);
-  itemMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0, envMap: pmrem.fromScene(studio(), 0.03).texture, envMapIntensity: 0.75 });
-  pmrem.dispose();
+  itemMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0, envMap: shine(renderer), envMapIntensity: 0.75 });
   await Promise.all(FILES.map(async (id) => {
     try {
       const { scene } = await loadPacked(`${DIR}${id}.bin`);
