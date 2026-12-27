@@ -98,12 +98,12 @@ export class Hud {
   flash(mine) { const f = $('flash'); f.className = ''; void f.offsetWidth; f.className = mine ? 'mine' : 'on'; }
 
   /** 絵が上から下へ流れるリール。だんだん遅くなり、決まった絵がちょうど真ん中で止まる */
-  _reel(rolling, left, result) {
+  _reel(rolling, left, result, button) {
     const n = rolling ? 4 * left ** 1.7 : 0, i = Math.floor(n), f = n - i;
     const pick = (k) => (k === 0 ? result : this.ids[(k * 5 + 3) % this.ids.length]);
     const now = pick(i), next = rolling ? pick(i + 1) : null;
-    for (const [a, b] of this.slots) {
-      for (const [el, id, y] of [[a, now, -f], [b, next, 1 - f]]) {
+    for (const [n, [a, b]] of this.slots.entries()) {              // 画面のボタンでは回さず、決まった物だけを出す
+      for (const [el, id, y] of n ? [[a, button, 0], [b, null, 0]] : [[a, now, -f], [b, next, 1 - f]]) {
         if (el.dataset.id !== (id || '')) { el.dataset.id = id || ''; el.hidden = !id; if (id) el.src = this.icons[id]; }
         const move = y ? `translateY(${(y * 112).toFixed(1)}%)` : '';
         if (id && el.style.transform !== move) el.style.transform = move;
@@ -117,9 +117,12 @@ export class Hud {
     const id = e.item, rolling = e.roll > 0;
     // トリプルキノコは、残りの数だけ絵に出す
     const left = id === 'mushroom3' ? ['mushroom', 'mushroom', 'mushroom2', 'mushroom3'][e.count] : id;
-    this._reel(rolling, e.roll, rolling ? e.next : left);
-    const cls = rolling ? 'rolling' : id ? 'full' : '';
-    if (this.cache.slot !== cls) { this.cache.slot = cls; $('itemSlot').className = $('btnItem').dataset.state = cls; }
+    // ボタンには、押すと使う物を出す。構えている物や回っている物があれば、それが先
+    const hand = e.orbit.length ? e.orbit[0].type + (e.orbit.length > 2 ? '3' : '') : e.held?.type;
+    this._reel(rolling, e.roll, rolling ? e.next : left, hand || (rolling ? null : left));
+    const cls = rolling ? 'rolling' : id ? 'full' : '', ready = hand || (id && !rolling) ? 'full' : '';
+    if (this.cache.slot !== cls) { this.cache.slot = cls; $('itemSlot').className = cls; }
+    if (this.cache.ready !== ready) { this.cache.ready = ready; $('btnItem').dataset.state = ready; }
     if (this.cache.coins !== k.coins) {
       const up = k.coins > (this.cache.coins ?? 0), box = $('coinBox');
       this._text('coins', k.coins);

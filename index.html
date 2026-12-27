@@ -127,15 +127,15 @@
 
   #btnItem { right:calc(var(--safe-r) + 126px); bottom:calc(var(--safe-b) + 84px); width:96px; height:96px; background:rgba(255,255,255,.6); font-size:13px; }
   #btnItem[data-state="full"] { background:#fff; border-color:#ff8a1f; opacity:1; }
-  #btnItem .reel { clip-path:circle(50%); } #btnItem:is([data-state="full"],[data-state="rolling"]) .label { display:none; }
+  #btnItem .reel { clip-path:circle(50%); } #btnItem[data-state="full"] .label { display:none; }
 
-  /* 後ろに構えたままにするボタン。構えている間は、アイテムボタンが前投げ、このボタンが後ろ投げになる */
-  #btnKeep { right:calc(var(--safe-r) + 232px); bottom:calc(var(--safe-b) + 92px); width:80px; height:80px; padding:0; background:rgba(255,255,255,.6); font-size:13px; line-height:1.25; opacity:0; pointer-events:none; transition:opacity .15s,background-color .15s; }
-  #btnKeep:not([data-state=""]) { opacity:1; pointer-events:auto; background:#fff; border-color:#ff8a1f; } #btnKeep .back { display:none; } #btnKeep:is([data-state="keep"],[data-state="orbit"]) { background:#ffb74a; }
-  #btnKeep:is([data-state="keep"],[data-state="orbit"]) .set { display:none; } #btnKeep:is([data-state="keep"],[data-state="orbit"]) .back { display:inline; }
-  #btnItem .front { display:none; } .keeping #btnItem { background:var(--yellow); border-color:#ff8a1f; opacity:1; } .keeping #btnItem .front { display:block; } .keeping #btnItem :is(.label,.reel) { display:none; }
+  /* 構えている間は、アイテムのボタンも、後ろに構えるボタンも、オレンジになる */
+  #btnItem:is([data-grip="held"],[data-grip="orbit"]) { background:#ffa62b; border-color:#fff; opacity:1; }
+  #btnKeep { display:none; right:calc(var(--safe-r) + 31px); bottom:calc(var(--safe-b) + 126px); width:58px; height:58px; padding:0; border-width:4px; border-color:#ff8a1f; background:#fff; font-size:11px; white-space:nowrap; opacity:1; }
+  #btnKeep:is([data-grip="can"],[data-grip="held"]) { display:block; } #btnKeep[data-grip="held"] { background:#ffa62b; border-color:#fff; }
+  @media (max-height:350px) { #btnKeep { right:calc(var(--safe-r) + 214px); bottom:var(--safe-b); } }          /* 低い画面では、地図に重ならないように、ブレーキの左へ */
 
-  @media (max-width:760px) { #btnItem { right:calc(var(--safe-r) + 122px); width:84px; height:84px; } #btnKeep { right:calc(var(--safe-r) + 212px); width:68px; height:68px; font-size:12px; } }
+  @media (max-width:760px) { #btnItem { right:calc(var(--safe-r) + 122px); width:84px; height:84px; } }
 
   .ready, .starting .run { display:none; } .starting .ready { display:inline; }
 
@@ -220,8 +220,8 @@
 <div id="touch">
   <div id="steerPad"><div id="steerKnob"></div></div>
   <button id="btnJump" class="hold" data-hold="jump" tabindex="-1"><span class="run">ジャンプ<br>ドリフト</span><span class="ready">アクセル</span></button>
-  <button id="btnItem" class="hold" data-hold="item" tabindex="-1"><span class="reel"><img class="itemIcon" alt="" hidden><img class="itemIcon" alt="" hidden></span><span class="label">アイテム</span><span class="front">前へ<br>なげる</span></button>
-  <button id="btnKeep" class="hold" data-state="" tabindex="-1"><span class="set">かまえる</span><span class="back">後ろへ<br>なげる</span></button>
+  <button id="btnItem" class="hold" data-hold="item" tabindex="-1"><span class="reel"><img class="itemIcon" alt="" hidden><img class="itemIcon" alt="" hidden></span><span class="label">アイテム</span></button>
+  <button id="btnKeep" class="hold" data-grip="" tabindex="-1">かまえる</button>
   <button id="btnBrake" class="hold" data-hold="brake" tabindex="-1">ブレーキ</button>
 </div>
 <div id="hudButtons"><button id="pauseButton" aria-label="一時停止" tabindex="-1"></button></div>

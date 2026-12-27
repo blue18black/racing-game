@@ -28,7 +28,7 @@ export class Input {
     this.menu = new Set();          // このフレームで押された、画面を選ぶ操作
     this.padHold = { dir: '', wait: 0 };
     this.touch = { steer: 0, jump: false, brake: false, item: false, back: false, used: false, keep: false };      // keep = 指を離しても構えたまま
-    this.kept = { at: 0, seen: false };
+    this.kept = { at: 0, seen: false }; this.hand = '';        // hand = 手元の様子
     this.padPrev = {};
     this.hanging = false;           // コースアウトから復帰して、着地するまで(同上)
     this.starting = false;          // カウントダウン中(スマホは右ボタンがアクセルになる)
@@ -83,27 +83,51 @@ export class Input {
     const end = (e) => { if (e.pointerId === id) { id = null; this.touch.steer = 0; knob.classList.remove('on'); knob.style.transform = ''; knob.style.left = knob.style.top = ''; } };
     pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end); pad.addEventListener('lostpointercapture', end);
 
-    let itemY = 0;
     for (const b of root.querySelectorAll('[data-hold]')) {
       const name = b.dataset.hold;
+      if (name === 'item') { this._itemButton(b); continue; }
       const set = (v) => { this.touch[name] = v; b.classList.toggle('on', v); };
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); this.touch.used = true; set(true); this.queue.add(name); if (name === 'item') { this.touch.back = this.touch.keep = false; itemY = e.clientY; } });
-      // アイテムのボタンは、下へなぞってから離すと後ろに投げる
-      if (name === 'item') b.addEventListener('pointermove', (e) => { if (this.touch.item) this.touch.back = e.clientY - itemY > 28; });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); this.touch.used = true; set(true); this.queue.add(name); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(false));
     }
-    // 後ろに構えたままにするボタン。もう一度押すと後ろへ、アイテムボタンを押すと前へ使う
-    const keep = document.getElementById('btnKeep'), t = this.touch;
-    keep.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); keep.setPointerCapture(e.pointerId); t.used = true;
-      const state = keep.dataset.state;
-      if (state === 'keep') { t.back = true; t.keep = false; }                    // 離したことになり、後ろへ飛ぶ
-      else if (state === 'orbit') { t.back = t.item = true; this.queue.add('item'); }
-      else if (state) { t.back = false; t.keep = true; this.kept = { at: performance.now(), seen: false }; if (state === 'can') this.queue.add('item'); }
-      keep.classList.add('on');
-    });
-    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) keep.addEventListener(n, () => { if (keep.classList.contains('on')) { keep.classList.remove('on'); if (keep.dataset.state === 'orbit' || t.item) t.item = document.getElementById('btnItem').classList.contains('on'); } });
     root.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** アイテムのボタンと、後ろに構えるボタン */
+  _itemButton(b) {
+    const t = this.touch, SLIDE = 24;
+    let now = null;                                    // アイテムのボタンを押している指 { id, y }
+    const release = (back) => { t.back = back; t.item = t.keep = false; };          // 離したことになり、その向きへ飛ぶ
+    const down = (el, e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); t.used = true; el.classList.add('on'); };
+    // 軽く押すか、上へなぞると前。下へなぞると後ろ
+    b.addEventListener('pointerdown', (e) => {
+      if (now) return;
+      down(b, e);
+      now = { id: e.pointerId, y: e.clientY };
+      if (t.keep) return;                              // もう構えている。向きが決まるのを待つ
+      t.back = false; t.item = true; this.queue.add('item');
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (now?.id !== e.pointerId || now.done) return;
+      const d = e.clientY - now.y;
+      if (Math.abs(d) > SLIDE) { now.done = true; release(d > 0); }
+    });
+    const end = (e) => {
+      if (now?.id !== e.pointerId) return;
+      if (!now.done) release(false);
+      now = null;
+      b.classList.remove('on');
+    };
+    // 押した瞬間に構え、指を離しても構えたまま。もう一度押すと、後ろへ使う
+    const keep = document.getElementById('btnKeep');
+    keep.addEventListener('pointerdown', (e) => {
+      down(keep, e);
+      if (t.keep) { release(true); return; }
+      if (this.hand !== 'can') return;
+      t.back = false; t.keep = true; this.kept = { at: performance.now(), seen: false };
+      this.queue.add('item');
+    });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) { b.addEventListener(n, end); keep.addEventListener(n, () => keep.classList.remove('on')); }
   }
 
   _gamepad() {
@@ -150,18 +174,16 @@ export class Input {
     return s;
   }
 
-  /** 手元の様子(items.js の grip)に合わせて、構えるボタンの役目を変える */
+  /** 手元の様子(items.js の grip)を、毎コマ受け取る。ボタンの絵は、手元の物とぴったり同じコマで変わる */
   grip(state) {
     const t = this.touch;
     if (t.keep) {
       if (state === 'held') this.kept.seen = true;
       else if (this.kept.seen || performance.now() - this.kept.at > 1500) t.keep = false;      // 攻撃を防いでなくなった、または構えられなかった
     }
-    const show = t.keep ? 'keep' : state;
-    if (this.shown === show) return;
-    this.shown = show;
-    document.getElementById('btnKeep').dataset.state = show;
-    document.body.classList.toggle('keeping', t.keep);
+    if (this.hand === state) return;
+    this.hand = state;
+    for (const id of ['btnItem', 'btnKeep']) document.getElementById(id).dataset.grip = state;
   }
 
   pressed(name) { return this.queue.has(name); }

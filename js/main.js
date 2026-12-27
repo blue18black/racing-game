@@ -18,6 +18,7 @@ import { Ui, h, volumeButtons } from './ui.js';
 import { Flow } from './flow.js';
 import { runModelViewer, runThumbs } from './debug.js';
 import { allowInstall } from './install.js';
+import { autoFullscreen } from './fullscreen.js';
 import { startTuning } from './tune.js';
 import { THEMES } from './themes.js';
 
@@ -53,6 +54,7 @@ async function boot() {
   loading.start(ITEM_FILES + ready + (free ? BUILD + WARM : 0));
   const fonts = Promise.all(['Game Title', 'Game Text'].map((f) => document.fonts.load(`900 20px "${f}"`, 'GOゴ1'))).catch(() => {});
   await Promise.all([Promise.race([fonts, wait(4000)]), loadItemModels(renderer, () => loading.tick()), ...firstCars.map((id) => preloadCar(id, FINE).then(() => loading.tick()))]);
+  autoFullscreen();
   const input = new Input(), chase = new ChaseCamera(), hud = new Hud(makeIcons(renderer)), ui = new Ui(), showroom = new Showroom();
   const camera = chase.camera, introCamera = new IntroCamera(camera);
 
