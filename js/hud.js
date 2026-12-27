@@ -119,9 +119,10 @@ export class Hud {
     const left = id === 'mushroom3' ? ['mushroom', 'mushroom', 'mushroom2', 'mushroom3'][e.count] : id;
     // ボタンには、押すと使う物を出す。構えている物や回っている物があれば、それが先
     const ring = e.orbit.length ? e.orbit[0].type + ['', '', '2', '3'][Math.min(3, e.orbit.length)] : null, hand = ring || e.held?.type;
-    // 回っている物は、使うたびに絵の数が 3、2、1 と減る。上の枠にも、次のアイテムを取るまで出しておく
-    this._reel(rolling, e.roll, rolling ? e.next : left || ring, hand || (rolling ? null : left));
-    const cls = rolling ? 'rolling' : id ? 'full' : ring ? 'ring' : '', ready = hand || (id && !rolling) ? 'full' : '';
+    // 回っている物は、使うたびに絵の数が 3、2、1 と減る。スマホではボタンにだけ出す。ボタンのないパソコンでは、上の枠に、次のアイテムを取るまで出しておく
+    const top = document.body.classList.contains('touch') ? null : ring;
+    this._reel(rolling, e.roll, rolling ? e.next : left || top, hand || (rolling ? null : left));
+    const cls = rolling ? 'rolling' : id ? 'full' : top ? 'ring' : '', ready = hand || (id && !rolling) ? 'full' : '';
     if (this.cache.slot !== cls) { this.cache.slot = cls; $('itemSlot').className = cls; }
     if (this.cache.ready !== ready) { this.cache.ready = ready; $('btnItem').dataset.state = ready; }
     if (this.cache.coins !== k.coins) {
