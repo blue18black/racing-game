@@ -78,8 +78,8 @@ export class Showroom {
     this.disc.scale.setScalar(Math.hypot(car.size.x, car.size.z) * 0.56);
   }
 
-  /** 表彰台。ids は1位から順、mine は自分の順位(1〜3以外なら台の上にいない) */
-  async podium(ids, mine) {
+  /** 表彰台。ids は1位から順、mine は自分の順位(1〜3以外なら台の上にいない)。prize=false なら、カップを置かない */
+  async podium(ids, mine, prize = true) {
     this.mode = 'podium'; this.want = null; this.car = null; this.time = 0;
     this.disc.visible = this.turn.visible = false;
     this.stand.clear();
@@ -103,7 +103,7 @@ export class Showroom {
     floor.position.y = -0.15;
     this.stand.add(floor);
     this.cup = null;
-    if (mine <= 3) {
+    if (prize && mine <= 3) {
       this.cup = trophy(METAL[mine]);
       this.stand.add(this.cup);
     }

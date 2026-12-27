@@ -14,6 +14,7 @@ export const CONFIG = {
     defaultClass: '100',
     wrongWayDelay: 0.8,     // 逆走警告が出るまでの時間
     points: [10, 8, 6, 5, 4, 3, 2, 1],
+    vsRaces: 4,             // VSレースで、合計ポイントを競うレースの数
     gridFront: 6,           // スタートラインから先頭の車までの距離
     gridGap: 5,             // 1台ごとの間隔
     resultDelay: 4,         // ゴールから順位表が出るまでの時間

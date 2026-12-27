@@ -9,7 +9,7 @@ import { cupArt, h, mapSvg, photoOf, trophySvg, volumeButtons } from './ui.js';
 const MODES = {
   gp: { color: '#ffc61a', name: 'グランプリ', text: '4コースの合計ポイントで優勝をめざす' },
   time: { color: '#35b4ff', name: 'タイムアタック', text: 'ひとりで走って、最速タイムにいどむ' },
-  vs: { color: '#ff5a4d', name: 'VSレース', text: '好きなコースで、CPU7台と1レース' },
+  vs: { color: '#ff5a4d', name: 'VSレース', text: `好きなコースを${CONFIG.race.vsRaces}つ走り、合計ポイントで競う` },
   online: { color: '#43d17c', name: 'オンライン', text: '友達とリアルタイムで対戦。8人まで' },
 };
 const CLASSES = {
@@ -105,9 +105,9 @@ export class Flow {
   }
 
   /** カップとコースを1つの画面でえらぶ。グランプリはカップだけ。onCourse=true なら、前に走ったコースから始める */
-  cupSelect(onCourse = false) {
+  cupSelect(onCourse = false, going = false) {                       // going=true は、VSレースの途中で次のコースを選ぶとき
     this.app.menu();
-    this.gp = null;
+    if (!going) this.gp = null;
     const online = this.mode === 'online', whole = this.mode === 'gp' || (online && this.online.set.gp), shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
     let cards = [], at = 0, picked = false, finger = false, tapped = null;
     // タッチでは、1回目で選ぶだけにする。同じ所をもう一度押すか「けってい」で決まる。マウスとキーは、乗せた時に選んであるので1回で決まる
@@ -147,12 +147,20 @@ export class Flow {
       onclick: () => { const byHand = finger, ok = sure(c.id); look(c); if (whole) { if (ok) decide(); } else if (!byHand) cards.find((b) => !b.disabled).focus(); },
     }, h('span.icon', {}, cupArt(c.id)), h('b', {}, c.name), whole && !online && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) })));
     const row = h('div.row', {}, cups), mine = cups[CUPS.findIndex((c) => c.id === this.cup)], first = mine.disabled ? cups.find((b) => !b.disabled) : mine;
-    this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : 'コースをえらぶ', back: () => (this.mode === 'online' ? this.online.room() : this.carSelect()), focus: first, scenery: true }, row, h('div.pickRow', {}, now, go), shots);
+    this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : `コースをえらぶ${this.mode === 'vs' ? `  ${(this.gp?.round ?? 0) + 1} / ${CONFIG.race.vsRaces}` : ''}`, back: () => (online ? this.online.room() : going ? this._quitVs() : this.carSelect()), focus: first, scenery: true }, row, h('div.pickRow', {}, now, go), shots);
     look(CUPS[cups.indexOf(first)]);
     if (onCourse && !whole) cards[cupOf(this.cup).courses.findIndex(([id]) => id === this.course)]?.focus();
   }
 
+  /** VSレースの途中で「もどる」を押したとき。ポイントが消えるので、たしかめる */
+  _quitVs() {
+    const on = () => this.cupSelect(true, true);
+    this.ui.open('list online', { art: true, title: 'VSレースをやめる', back: on }, h('div.guest', { role: 'alert' }, h('p', {}, 'ここでやめると、これまでのポイントは消えます。'),
+      h('button.go', { onclick: on }, 'つづける'), h('button', { onclick: () => { this.gp = null; this.carSelect(); } }, 'やめる')));
+  }
+
   // ---------- レース ----------
+  /** this.gp = 合計ポイントの途中経過。グランプリとVSレース(vs: true)で使う */
   startCup() {
     this.gp = { round: 0, points: [], order: null };
     this.play();
@@ -161,18 +169,20 @@ export class Flow {
   play() {
     const solo = this.mode === 'time';
     this.rivals ||= CONFIG.cars.map((c) => c.id).filter((id) => id !== this.car).sort(() => Math.random() - 0.5).slice(0, CONFIG.cpu.count);
-    const cup = cupOf(this.cup), course = this.gp ? cup.courses[this.gp.round][0] : this.course;
+    if (this.mode === 'vs') this.gp ||= { vs: true, round: 0, points: [], order: null };
+    const cup = cupOf(this.cup), course = this.gp && !this.gp.vs ? cup.courses[this.gp.round][0] : this.course;
     this.course = course;
     const best = solo ? save.best(this.classId, recordId(course)) : null;
     this.app.race({
       def: courseDef(course, this.mirror), classId: this.mirror ? '150' : this.classId, cars: solo ? [this.car] : [this.car, ...this.rivals],
       options: { solo, grid: this.gp?.order || undefined }, best: solo ? best?.total ?? 0 : null, canRestart: !this.gp, title: courseName(course), photo: photoOf(recordId(course)),
       intro: () => this.ui.open('intro', { wait: 0.3 }, h('button.skip', { onclick: () => this.app.skipIntro(), ariaLabel: 'スキップ' }),
-        h('div.banner', {}, h('span.map', { html: mapSvg(courseDef(course, this.mirror)) }), h('div', {}, h('small', {}, this.gp ? `${cup.name}  ${this.gp.round + 1} / ${cup.courses.length}` : MODES[this.mode].name), h('b', {}, courseName(course)), h('small', {}, `${CLASSES[this.classId].name}${courseReady(course) ? '' : ' ・ じゅんび中のため、そよかぜ岬サーキットを走ります'}`)))),
+        h('div.banner', {}, h('span.map', { html: mapSvg(courseDef(course, this.mirror)) }), h('div', {}, h('small', {}, this.gp ? `${this.gp.vs ? MODES.vs.name : cup.name}  ${this.gp.round + 1} / ${this._rounds}` : MODES[this.mode].name), h('b', {}, courseName(course)), h('small', {}, `${CLASSES[this.classId].name}${courseReady(course) ? '' : ' ・ じゅんび中のため、そよかぜ岬サーキットを走ります'}`)))),
     });
   }
 
-  /** やめて、選ぶ画面へ戻る */
+  get _rounds() { return this.gp.vs ? CONFIG.race.vsRaces : cupOf(this.cup).courses.length; }
+
   /** 続けられなくなったとき。知らせて、選びなおせる所へ戻る */
   trouble(text) {
     if (this.mode === 'online' && this.online.link) { this.online.leave(text); return; }
@@ -181,6 +191,7 @@ export class Flow {
     this.ui.open('list online', { art: true, title: 'お知らせ', back: () => this.modeSelect() }, h('div.guest', { role: 'alert' }, h('p', {}, text), h('button.go', { onclick: () => this.modeSelect() }, 'モードをえらぶ')));
   }
 
+  /** やめて、選ぶ画面へ戻る */
   leave() { if (this.mode === 'online') this.online.leave(); else this.cupSelect(true); }
 
   // ---------- レース後 ----------
@@ -199,9 +210,7 @@ export class Flow {
     if (this.mode === 'online') { this.online.finished(race); return; }
     if (this.mode === 'time') return this._timeResult(race);
     const rows = race.results(), me = rows.find((r) => r.isPlayer);
-    const next = this.gp ? [h('button.go', { onclick: () => this._standings(rows) }, 'つぎへ')]
-      : [h('button.go', { onclick: () => this.app.restart() }, 'もう一度走る'), h('button', { onclick: () => this.cupSelect(true) }, 'コースをえらぶ'), h('button', { onclick: () => this.title() }, 'タイトルへ')];
-    this.ui.open('result', { wait: 0.6 }, h('div.card', {}, h('h2', {}, me.rank === 1 ? '1位でゴール!' : `${me.rank}位でゴール`), this._table(rows, (r) => (this.gp ? [formatTime(r.time), `+${r.points}`] : [formatTime(r.time)])), h('div.buttons', {}, next)));
+    this.ui.open('result', { wait: 0.6 }, h('div.card', {}, h('h2', {}, me.rank === 1 ? '1位でゴール!' : `${me.rank}位でゴール`), this._table(rows, (r) => [formatTime(r.time), `+${r.points}`]), h('div.buttons', {}, h('button.go', { onclick: () => this._standings(rows) }, 'つぎへ'))));
   }
 
   /** 総合の順位表。前のレースまで(G.points, G.order)の順番から、新しい順番へ並べ替わる。foot(新しい順番) はその下に出すもの */
@@ -222,23 +231,23 @@ export class Flow {
   }
 
   _standings(rows) {
-    const G = this.gp, all = cupOf(this.cup).courses.length, done = ++G.round >= all;
-    this._board(rows, G, `総合順位  ${G.round} / ${all}`, (now) => h('div.buttons', {}, h('button.go', { onclick: () => (done ? this._podium(now) : this.play()) }, done ? '表彰式へ' : 'つぎのコースへ')));
+    const G = this.gp, all = this._rounds, done = ++G.round >= all, go = done ? '表彰式へ' : G.vs ? 'つぎのコースをえらぶ' : 'つぎのコースへ';
+    this._board(rows, G, `総合順位  ${G.round} / ${all}`, (now) => h('div.buttons', {}, h('button.go', { onclick: () => (done ? this._podium(now) : G.vs ? this.cupSelect(true, true) : this.play()) }, go)));
   }
 
   async _podium(rows) {
     if (!this.gp) return;                                          // 続けて2回押された
-    const rank = rows.findIndex((r) => r.isPlayer) + 1, cup = cupOf(this.cup), had = save.mirrorOpen;
-    const better = save.addTrophy(this.classId, this.cup, rank), opened = !had && save.mirrorOpen;
+    const rank = rows.findIndex((r) => r.isPlayer) + 1, cup = cupOf(this.cup), had = save.mirrorOpen, { vs, points } = this.gp;
+    const better = !vs && save.addTrophy(this.classId, this.cup, rank), opened = !had && save.mirrorOpen;
     this.gp = null; this.rivals = null;
     this.ui.close();
     this.app.look('podium');
-    await this.app.showroom.podium(rows.map((r) => r.car), rank);
+    await this.app.showroom.podium(rows.map((r) => r.car), rank, !vs);
     this.ui.open('podium', { wait: 1.2 },
-      h('div.praise', {}, h('small', {}, `${cup.name} ${CLASSES[this.classId].name}`), h(`b.rich.${['gold', 'silver', 'bronze'][rank - 1] || 'blue'}`, { 'data-t': rank === 1 ? '総合優勝!' : `総合${rank}位` }, rank === 1 ? '総合優勝!' : `総合${rank}位`),
-        h('span', {}, rank <= 3 ? `${MEDAL[rank]}のトロフィーを手に入れた!${better ? '' : '(前の記録もそのまま)'}` : '3位以内でトロフィーがもらえます')),
+      h('div.praise', {}, h('small', {}, `${vs ? MODES.vs.name : cup.name} ${CLASSES[this.classId].name}`), h(`b.rich.${['gold', 'silver', 'bronze'][rank - 1] || 'blue'}`, { 'data-t': rank === 1 ? '総合優勝!' : `総合${rank}位` }, rank === 1 ? '総合優勝!' : `総合${rank}位`),
+        h('span', {}, vs ? `合計 ${points[rows[rank - 1].index]}ポイント` : rank <= 3 ? `${MEDAL[rank]}のトロフィーを手に入れた!${better ? '' : '(前の記録もそのまま)'}` : '3位以内でトロフィーがもらえます')),
       opened && h('div.unlock', {}, 'ミラーがえらべるようになりました!'),
-      h('div.buttons', {}, h('button.go', { onclick: () => this.cupSelect() }, 'つぎへ')));
+      h('div.buttons', {}, h('button.go', { onclick: () => this.cupSelect(vs) }, vs ? 'もう一度あそぶ' : 'つぎへ'), vs && h('button', { onclick: () => this.title() }, 'タイトルへ')));
   }
 
   _timeResult(race) {
