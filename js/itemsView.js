@@ -55,15 +55,15 @@ export function makeIcons(renderer, size = 192) {
   renderer.setClearAlpha(0);
   renderer.setRenderTarget(target);
   const box = new Vector3(), mid = new Vector3();
-  for (const id of [...Object.keys(ITEM_NAMES), 'coin', 'mushroom2']) {
+  for (const id of [...Object.keys(ITEM_NAMES), 'coin', 'mushroom2', 'banana2', 'green2', 'red2']) {
     const m = new Mesh(itemGeometry(id).clone(), itemMaterial);
     // 絵として分かりやすい向きにする
     if (id === 'bullet') m.geometry.rotateY(-0.9).rotateZ(0.5);
-    if (/banana/.test(id)) m.geometry.rotateY(0.5);
+    if (id === 'banana') m.geometry.rotateY(0.5);
     if (id === 'coin') m.geometry.rotateY(-0.5);
     m.geometry.computeBoundingBox();
     m.geometry.boundingBox.getSize(box); m.geometry.boundingBox.getCenter(mid);
-    const d = Math.max(box.x, box.y, box.z) * 2.2;
+    const d = Math.max(box.x, box.y, box.z) * (/^banana[23]/.test(id) ? 2.15 : /[23]$/.test(id) ? 1.95 : 2.2);          // 重ねた絵は、寄って大きく見せる
     cam.position.set(mid.x + d * 0.35, mid.y + d * 0.35, mid.z + d); cam.lookAt(mid);
     scene.add(m);
     renderer.clear();

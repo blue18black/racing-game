@@ -64,6 +64,7 @@
   #itemSlot { position:absolute; left:50%; top:12px; width:var(--slot); aspect-ratio:1; margin-left:calc(var(--slot) / -2); border-radius:26%; border:4px solid rgba(255,255,255,.92); background:rgba(11,20,50,.42); box-shadow:0 4px 18px rgba(4,8,24,.35); }
   .reel { position:absolute; inset:0; overflow:hidden; border-radius:inherit; clip-path:inset(0 round 20%); }
   #itemSlot.full { background:radial-gradient(#fff,#cfe2ff); border-color:var(--yellow); box-shadow:0 0 22px rgba(255,205,40,.75); animation:bump .35s; } 
+  #itemSlot.ring { background:#ffa62b; }
   .itemIcon { position:absolute; inset:4%; width:92%; height:92%; pointer-events:none; }
   #warn { position:absolute; left:50%; bottom:calc(var(--safe-b) + 6px); width:clamp(54px,11vmin,84px); aspect-ratio:1; margin-left:calc(clamp(54px,11vmin,84px) / -2); border-radius:50%; background:#fff; border:6px solid var(--red); animation:blink var(--near,.4s) infinite alternate; }
   #warn::after { content:"!"; position:absolute; right:-10px; top:-16px; font-size:34px; color:var(--red); -webkit-text-stroke:6px #fff; paint-order:stroke fill; }

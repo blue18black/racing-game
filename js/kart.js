@@ -1,6 +1,7 @@
 // 車の動き。物理エンジンは使わず、数値はすべて config.js にある。
 // 座標: yaw=0 で +Z 向き。steer はプラスが右。
 import { CONFIG } from './config.js';
+import { POST } from './track.js';
 
 const P = CONFIG.physics, D = CONFIG.drift, B = CONFIG.boost, R = CONFIG.rescue, I = CONFIG.items;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -140,6 +141,7 @@ export class Kart {
     this.z += this.vz * dt;
     this.track.locate(this.x, this.z, this.loc.i, this.loc);
     this._walls();
+    if (this.track.posts.length) this._posts();
     this._vertical(dt);
 
     const l = this.loc;
@@ -349,6 +351,30 @@ export class Kart {
     if (vn > 5) {
       if (this.drift) this.endDrift(false);
       this.emit('wall', { power: vn, side });
+    }
+  }
+
+  /** 橋の縁の柱にぶつかる。車体の箱と、丸い柱 */
+  _posts() {
+    const p = this.track.postNear(this.x, this.y, this.z, Math.hypot(this.halfL, this.halfW) + POST.radius);
+    if (!p) return;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z;
+    const along = dx * fx + dz * fz, across = dx * fz - dz * fx;                      // 車から見た柱の位置(前、横)
+    const a = along - clamp(along, -this.halfL, this.halfL), c = across - clamp(across, -this.halfW, this.halfW), gap = Math.hypot(a, c);
+    let na, nc, over;                                                                // 柱へ向かう向きと、めり込んだ深さ
+    if (gap > 1e-4) { if (gap >= POST.radius) return; na = a / gap; nc = c / gap; over = POST.radius - gap; } else { na = 0; nc = Math.sign(across) || 1; over = this.halfW - Math.abs(across) + POST.radius; }
+    const nx = fx * na + fz * nc, nz = fz * na - fx * nc;
+    this.x -= nx * over; this.z -= nz * over;
+    this.track.locate(this.x, this.z, this.loc.i, this.loc);
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn <= 0) return;
+    const keep = 1 - P.wallFriction * (vn / Math.max(1, Math.hypot(this.vx, this.vz)));
+    this.vx = (this.vx - nx * vn * (1 + P.wallBounce)) * keep; this.vz = (this.vz - nz * vn * (1 + P.wallBounce)) * keep;
+    if (this.speed > 0 && Math.abs(nc) > 0.25) this.yaw -= Math.sign(nc) * Math.min(0.3, vn * 0.02);              // 角がかすったら、柱をよける向きへ流す
+    this.speed = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
+    if (vn > 5) {
+      if (this.drift) this.endDrift(false);
+      this.emit('wall', { power: vn, side: Math.sign(nc) || 1 });
     }
   }
 

@@ -11,6 +11,9 @@ const SPACING = 2;                       // 中心線のサンプル間隔(m)
 const mod = (a, n) => ((a % n) + n) % n;
 const smooth = (t) => t * t * (3 - 2 * t);
 
+/** 橋の縁に立つ柱の、太さ(半径)と高さ */
+export const POST = { radius: 0.95, tall: 9.4 };
+
 export class Track {
   constructor(def) {
     this.def = def;
@@ -113,6 +116,20 @@ export class Track {
     this.ramps = (this.def.ramps || []).map((p) => ({
       s: this.sAt(p.at), length: p.length || 8, width: (p.width || 10) * k, height: p.height || 1.8, d: (p.offset || 0) * k,
     }));
+    // 橋の縁に立つ柱。ぶつかる。立てる場所は trackMesh.js の placeProps と同じ
+    this.posts = [];
+    for (const d of (this.def.decor || []).filter((v) => v.onRoad)) {
+      const from = this.sAt(d.from), n = this.def.points.length;
+      let len = this.sAt(d.to) - from;
+      if (d.to - d.from >= n) len = this.length; else if (len <= 0) len += this.length;
+      for (const side of [-1, 1]) {
+        if ((d.side === 'L' && side > 0) || (d.side === 'R' && side < 0)) continue;
+        for (let s = 0; s < len; s += d.every) {
+          const p = this.pointAt(from + s), q = this.pointAt(from + s, side * (p.hw + (side < 0 ? this.shL : this.shR)[p.i] + d.dist[0]));
+          this.posts.push({ x: q.x, y: p.y, z: q.z });
+        }
+      }
+    }
   }
 
   _validate() {
@@ -148,6 +165,12 @@ export class Track {
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.u[m] <= u) lo = m; else hi = m - 1; }
     const next = lo + 1 < this.count ? this.u[lo + 1] : n;
     return (lo + (u - this.u[lo]) / Math.max(1e-6, next - this.u[lo])) * this.ds;
+  }
+
+  /** (x, z) から reach の近さにある柱。なければ null */
+  postNear(x, y, z, reach) {
+    for (const p of this.posts) if (Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach && y > p.y - 1.5 && y < p.y + POST.tall) return p;
+    return null;
   }
 
   /** 距離s・横位置d の座標と向き */

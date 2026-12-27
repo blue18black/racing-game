@@ -1,5 +1,6 @@
 // アイテムとコインのルール。見た目は itemsView.js、数値は config.js の items。
 import { CONFIG } from './config.js';
+import { POST } from './track.js';
 
 const I = CONFIG.items, P = CONFIG.physics;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -272,6 +273,7 @@ export class Items {
       s.vy -= P.gravity * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
       if (l.edge === 0) this._bounce(s, l);
+      this._post(s);
       if (s.vy < 0 && !l.void && s.y <= l.y && s.y > l.y - 2) { s.y = l.y; s.vx = s.vy = s.vz = 0; s.still = true; if (s.type !== 'coin') this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z }); }
       if (s.y < l.y - 8) this._remove(s);
       return;
@@ -283,6 +285,7 @@ export class Items {
     s.x += s.vx * dt; s.z += s.vz * dt;
     const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
     this._bounce(s, l);
+    this._post(s);
     if (!s.gone && (s.type === 'green' || s.type === 'red')) this._rampSide(s, l, was);
     if (s.gone) return;
     s.yaw = Math.atan2(s.vx, s.vz);
@@ -305,6 +308,14 @@ export class Items {
     if (l.edge !== 0 || over <= 0 || over > 4) return;
     const side = Math.sign(l.d);
     this._reflect(s, l.rx * side, l.rz * side, over);
+  }
+
+  /** 橋の縁の柱でも跳ね返る */
+  _post(s) {
+    const R = POST.radius + 0.4, p = !s.gone && this.track.posts.length && this.track.postNear(s.x, s.y, s.z, R);
+    if (!p) return;
+    const dx = p.x - s.x, dz = p.z - s.z, far = Math.hypot(dx, dz);
+    if (far < R && far > 1e-4) this._reflect(s, dx / far, dz / far, R - far);
   }
 
   /** 向き (nx, nz) にある壁から over だけ押し戻し、はね返す */

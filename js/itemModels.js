@@ -48,13 +48,11 @@ export async function loadItemModels(renderer, onLoad = () => {}) {
     onLoad();
   }));
   geometries.red ||= geometries.green;
-  // トリプルの絵に使う3つ組
-  for (const id of ['mushroom', 'banana', 'green', 'red']) {
-    const m = (x, y, z, s) => geometries[id].clone().applyMatrix4(new Matrix4().makeScale(s, s, s).setPosition(x, y, z));
-    geometries[`${id}3`] = mergeGeometries([m(-0.55, 0.35, -0.4, 0.85), m(0.55, 0.35, -0.4, 0.85), m(0, -0.15, 0.4, 0.95)]);
+  // トリプルの絵。使うと 3、2、1 と減る。こうらは奥の左、右、手前の左。キノコとバナナは奥に2つ、手前の真ん中に1つ。2つのときは奥の右と手前の左、バナナだけは奥の左と手前の右
+  const SHELL = [[-0.26, 0.56, -0.5], [0.46, 0.12, -0.1], [-0.32, -0.36, 0.4]], TRIO = [[-0.44, 0.3, -0.4], [0.44, 0.3, -0.4], [0, -0.24, 0.4]], PAIR = [[0.3, 0.28, -0.4], [-0.3, -0.24, 0.4]], PEELS = [[-0.27, 0.22, -0.4], [0.27, -0.2, 0.4]];
+  for (const id of ['mushroom', 'banana', 'green', 'red']) for (const [n, spots] of [[3, /mushroom|banana/.test(id) ? TRIO : SHELL], [2, id === 'banana' ? PEELS : PAIR]]) {
+    geometries[id + n] = mergeGeometries(spots.map((p) => geometries[id].clone().applyMatrix4(new Matrix4().makeScale(0.86, 0.86, 0.86).setPosition(...p))));
   }
-  const two = (x, z) => geometries.mushroom.clone().applyMatrix4(new Matrix4().makeScale(0.92, 0.92, 0.92).setPosition(x, 0, z));
-  geometries.mushroom2 = mergeGeometries([two(-0.5, -0.25), two(0.5, 0.25)]);
   geometries.ink = geometries.squid;
 }
 
