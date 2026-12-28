@@ -1,6 +1,7 @@
 // アイテムとコインのルール。見た目は itemsView.js、数値は config.js の items。
 import { CONFIG } from './config.js';
 import { POST } from './track.js';
+import { touch } from './gimmicks.js';
 
 const I = CONFIG.items, P = CONFIG.physics;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -39,12 +40,14 @@ export class Items {
     this.miniReady = I.miniDelay;
     const t = this.track, def = t.def, w = CONFIG.course.widthScale;
     const spot = (s, d, lift, row) => { const p = t.pointAt(s, d); return { x: p.x, y: p.y + lift, z: p.z, s: mod(s, t.length), d, wait: 0, row }; };
-    this.boxes = (def.itemBoxes || []).flatMap((b, row) => {
-      const s = t.sAt(b.at), n = Math.min(b.count || I.boxCount, Math.floor((t.pointAt(s).hw * 1.7) / I.boxGap) + 1);
-      return Array.from({ length: n }, (_, i) => spot(s, (i - (n - 1) / 2) * I.boxGap, I.boxSize * 0.62 + 0.15, row));
+    this.boxes = t.spots(def.itemBoxes, 'box').flatMap(({ o: b, s, d, room }, row) => {
+      const n = Math.min(b.count || I.boxCount, Math.floor((room * 0.85) / I.boxGap) + 1);
+      return Array.from({ length: n }, (_, i) => spot(s, d + (i - (n - 1) / 2) * I.boxGap, I.boxSize * 0.62 + 0.15, row));
     });
-    this.coins = (def.coins || []).flatMap((c) => Array.from({ length: c.count || 3 }, (_, i) =>
-      spot(t.sAt(c.at) + i * (c.gap || 5), ((c.offset || 0) + (c.slide || 0) * i) * w, 0.75)));
+    this.coins = t.spots(def.coins, 'coin').flatMap(({ o: c, s, d, lane }) => Array.from({ length: c.count || 3 }, (_, i) => {
+      const at = s + i * (c.gap || 5);
+      return spot(at, lane ? t.laneAt(at, lane).c : d + (c.slide || 0) * i * w, 0.75);
+    }));
     for (const e of race.entries) {
       e.kart.resetItems();
       Object.assign(e, { item: null, next: null, count: 0, roll: 0, held: null, orbit: [], pressing: false, think: 0, holdTime: 0 });
@@ -272,7 +275,7 @@ export class Items {
     if (s.loose) {                                             // ばらまかれた物は、落ちた所に残る
       s.vy -= P.gravity * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
-      if (l.edge === 0) this._bounce(s, l);
+      this._bounce(s, l);
       this._post(s);
       if (s.vy < 0 && !l.void && s.y <= l.y && s.y > l.y - 2) { s.y = l.y; s.vx = s.vy = s.vz = 0; s.still = true; if (s.type !== 'coin') this.events.push({ type: 'drop', x: s.x, y: s.y, z: s.z }); }
       if (s.y < l.y - 8) this._remove(s);
@@ -286,6 +289,7 @@ export class Items {
     const l = this.track.locate(s.x, s.z, s.loc.i, s.loc);
     this._bounce(s, l);
     this._post(s);
+    this._gimmick(s);
     if (!s.gone && (s.type === 'green' || s.type === 'red')) this._rampSide(s, l, was);
     if (s.gone) return;
     s.yaw = Math.atan2(s.vx, s.vz);
@@ -304,6 +308,8 @@ export class Items {
 
   /** 壁で跳ね返る。ミドリは決まった回数で、アカは1回で壊れる */
   _bounce(s, l) {
+    const isle = this.track.islandHit(l, 0.45);
+    if (isle) { this._reflect(s, l.rx * isle.dir, l.rz * isle.dir, isle.over); return; }
     const over = Math.abs(l.d) - (l.limit - 0.45);
     if (l.edge !== 0 || over <= 0 || over > 4) return;
     const side = Math.sign(l.d);
@@ -312,10 +318,20 @@ export class Items {
 
   /** 橋の縁の柱でも跳ね返る */
   _post(s) {
-    const R = POST.radius + 0.4, p = !s.gone && this.track.posts.length && this.track.postNear(s.x, s.y, s.z, R);
+    const R = 1.6, p = !s.gone && this.track.posts.length && this.track.postNear(s.x, s.y, s.z, R);
     if (!p) return;
+    const wide = (p.r || POST.radius) + 0.4;
     const dx = p.x - s.x, dz = p.z - s.z, far = Math.hypot(dx, dz);
-    if (far < R && far > 1e-4) this._reflect(s, dx / far, dz / far, R - far);
+    if (far < wide && far > 1e-4) this._reflect(s, dx / far, dz / far, wide - far);
+  }
+
+  /** 動く仕掛けでも跳ね返る */
+  _gimmick(s) {
+    if (s.gone) return;
+    this.track.gimmicks.near(s.loc.s, 1, (o) => {
+      const c = !s.gone && !o.soft && touch(s.x, s.y, s.z, 0.45, o);
+      if (c) this._reflect(s, c.nx, c.nz, c.over);
+    });
   }
 
   /** 向き (nx, nz) にある壁から over だけ押し戻し、はね返す */
@@ -348,7 +364,7 @@ export class Items {
   _chase(dt, s, k, speed, turn) {
     const t = this.track, gap = mod(k.loc.s - s.loc.s + 5, t.length) - 5;
     let x = k.x, z = k.z;
-    if (gap > 22 || gap < -4) { const p = t.pointAt((s.loc.s ?? 0) + 14, clamp(k.loc.d, -4, 4)); x = p.x; z = p.z; }
+    if (gap > 22 || gap < -4) { const at = (s.loc.s ?? 0) + 14, q = t.laneAt(at, s.loc.lane || k.loc.lane || 1); const p = t.pointAt(at, q.c + clamp(k.loc.d - k.loc.c, -4, 4)); x = p.x; z = p.z; }
     const now = Math.atan2(s.vx, s.vz) || s.yaw, want = Math.atan2(x - s.x, z - s.z);
     const yaw = now + clamp(wrap(want - now), -turn * dt, turn * dt), v = Math.max(speed, k.speed + 9);
     s.vx = Math.sin(yaw) * v; s.vz = Math.cos(yaw) * v;

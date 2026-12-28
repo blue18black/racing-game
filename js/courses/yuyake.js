@@ -5,6 +5,7 @@ export default {
   name: 'ゆうやけ遊園地',
   theme: 'park',
   seed: 33,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 0, 18],          // 0 スタート
@@ -23,7 +24,7 @@ export default {
     [-18, 262, 4, 17],
     [46, 238, 6, 16],       // 14
     [84, 182, 4, 16],
-    [88, 108, 1, 17],
+    [88, 108, 1, 21],
     [80, 34, 3, 17],        // 17 ゆるい上り下り
     [88, -40, 1, 17],
     [80, -105, 0, 17],
@@ -52,7 +53,19 @@ export default {
     { at: 12.0, length: 9, height: 1.8, width: 17 },
     { at: 17.0, length: 7, height: 1.4, width: 7, offset: 4 },
   ],
-  itemBoxes: [{ at: 1.9 }, { at: 7.6 }, { at: 11.3 }, { at: 16.2 }],
+  forks: [
+    {
+      from: 10.14, to: 12.97, gap: 23, cpu: 0.5,
+      L: { width: 13, sign: 'jump', ramp: [0.4], dash: [0.68] },
+      R: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+      decor: [{ type: 'carousel', every: 110, scale: [1, 1], from: 0.95 }, { type: 'balloons', every: 15, scale: [0.9, 1.2] }, { type: 'bulbs', every: 13, scale: [1, 1] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'ship', at: 8.1, dir: 1 },
+    { type: 'cups', at: 15.85, dir: -1 },
+  ],
+  itemBoxes: [{ at: 1.9 }, { at: 7.6 }, { at: 11.3 }, { at: 15.85, count: 1 }, { at: 19.5 }],
   coins: [
     { at: 0.5, offset: -4, count: 3 },
     { at: 2.8, offset: 4, count: 3 },

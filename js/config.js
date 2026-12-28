@@ -20,6 +20,13 @@ export const CONFIG = {
     resultDelay: 4,         // ゴールから順位表が出るまでの時間
   },
 
+  // ---------- コースの動く仕掛け(大きさと速さは gimmicks.js) ----------
+  gimmick: {
+    slip: 9,                // 動かない物(まん中の柱など)に当たったとき、横へずれる速さ
+    toss: 8,                // ぶつかったとき、はじかれる速さの上限
+    spin: 1.0, flat: 1.5,   // 回っている時間、つぶれている時間(秒)
+  },
+
   // ---------- オンライン対戦 ----------
   net: {
     max: 8,
@@ -52,9 +59,9 @@ export const CONFIG = {
     // speed: [一番遅いCPU, 一番速いCPU] の最高速の倍率
     // drift / rocket / trick / panel: 使う確率。wobble: ふらつき
     levels: {
-      50:  { speed: [0.86, 0.95], drift: 0.35, rocket: 0.2, trick: 0.3, panel: 0.5, wobble: 1.4 },
-      100: { speed: [0.89, 0.98], drift: 0.65, rocket: 0.45, trick: 0.6, panel: 0.75, wobble: 1 },
-      150: { speed: [0.92, 1.0], drift: 0.95, rocket: 0.75, trick: 0.9, panel: 1, wobble: 0.6 },
+      50:  { speed: [0.86, 0.95], drift: 0.35, rocket: 0.2, trick: 0.3, panel: 0.5, wobble: 1.4, dodge: 0.75 },
+      100: { speed: [0.89, 0.98], drift: 0.65, rocket: 0.45, trick: 0.6, panel: 0.75, wobble: 1, dodge: 0.88 },
+      150: { speed: [0.92, 1.0], drift: 0.95, rocket: 0.75, trick: 0.9, panel: 1, wobble: 0.6, dodge: 0.96 },
     },
   },
 

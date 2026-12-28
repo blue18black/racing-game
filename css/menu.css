@@ -125,6 +125,7 @@ aside u { flex:1; height:clamp(7px,1.5vmin,13px); background:rgba(255,255,255,.1
 .shot b { position:absolute; z-index:1; left:7%; right:4%; bottom:7%; color:#fff; font-size:clamp(10px,2.1vmin,21px); line-height:1.2; text-shadow:0 1px 5px rgba(4,8,24,.9); }
 div.shot.on::after, .shot:focus::after { box-shadow:inset 0 0 0 clamp(3px,.6vmin,6px) var(--yellow); } #menu .shot:focus { transform:translateY(-1.4vmin) scale(1.03); z-index:1; background:var(--night); box-shadow:0 14px 34px rgba(4,8,24,.6); }
 .flip .shot img, .shot.flip img { transform:scaleX(-1); } .cups .shot:not(.on) { filter:brightness(.72); }
+#menu .cup:hover:not(:focus,.on,:disabled) { box-shadow:inset 0 0 0 clamp(2px,.3vmin,3px) rgba(255,255,255,.6); }
 #menu .cup.on:not(:focus) { box-shadow:inset 0 0 0 clamp(3px,.5vmin,5px) var(--yellow); }
 
 /* コース紹介 */
@@ -159,12 +160,14 @@ div.shot.on::after, .shot:focus::after { box-shadow:inset 0 0 0 clamp(3px,.6vmin
 .praise { text-align:center; text-shadow:0 3px 18px rgba(4,8,24,.7); animation:logo .6s 1.9s cubic-bezier(.2,1.5,.4,1) backwards; } .praise small, .praise span { display:block; font-size:clamp(12px,2.8vmin,26px); } .praise b { display:inline-block; font-size:clamp(40px,13vmin,132px); line-height:1.25; font-style:italic; } .praise b.rich::before { -webkit-text-stroke-width:.05em; } .praise b.rich::after { animation:shine 1s 2.5s ease-in-out both; }
 .podium .buttons { animation:rise .4s 2.6s backwards; } .unlock { margin-top:auto; padding:.45em 1.6em; border-radius:6px; background:var(--gold); color:var(--ink); font-size:clamp(14px,3.4vmin,30px); animation:rise .4s 2.6s backwards; } .podium .unlock + .buttons { margin-top:0; }
 
+/* 正方形に近い縦画面。写真が高すぎてコース名がカップに重なるのを防ぐ */
+@media (min-aspect-ratio:3/5) and (max-aspect-ratio:1/1) { .shot { max-height:17vh; } }
 /* 縦画面 */
 @media (max-aspect-ratio:1/1) {
   .room main { flex-direction:column !important; justify-content:flex-start !important; } .party, .plan { flex:none; } .line { flex-wrap:wrap; justify-content:center; } .line b { width:100%; text-align:center; }
   #menu:not(.title):not(.intro):not(.cars) { background:linear-gradient(rgba(7,14,38,.8),rgba(7,14,38,.42) 50%,rgba(7,14,38,.75)); }
   .cars main { flex-direction:column-reverse !important; justify-content:flex-start !important; gap:8px; } .grid { width:100%; height:34%; } .cars aside { width:100%; align-self:stretch; }
-  .cups .row, .shots { grid-template-columns:repeat(2,1fr); }
+  .cups .row, .shots { grid-template-columns:repeat(2,1fr); } .cups .now b { font-size:clamp(20px,5.2vmin,60px); }
   .list main { align-items:center; padding:0; } .big, .classes .big { width:86vw; grid-template-columns:1fr auto; row-gap:4px; } .big small { grid-column:1/-1; grid-row:2; } .modes .big { grid-template-columns:auto 1fr; } .modes .big img { --s:clamp(58px,17vmin,120px); grid-row:1/3; } .modes .big small { grid-column:2; }
 }
 @media (max-height:430px) { .cups .now b { font-size:clamp(18px,6.4vmin,30px); } .now .map { width:14vmin; } .shot { max-height:27vh; } }

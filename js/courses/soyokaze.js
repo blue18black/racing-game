@@ -7,12 +7,16 @@
 //          from > to にすると、スタートラインをまたぐ区間になる。
 // side   : 'L' 左 / 'R' 右 / 'both' 両方(進行方向から見て)
 // edges  : 指定しない区間は柵(壁)。type:'drop' は柵なしで、出ると落下。
+// forks  : 左右に分かれる道。L と R に幅、高さ、ダッシュ板などを書く(くわしくは track.js の _buildForks)。
+//          この区間にある dashPanels / ramps / itemBoxes / coins は置かれず、forks に書いた物だけになる。
+//          アイテムの箱(box)とコイン(coin)は、不公平にならないよう、必ず両方の道に同じだけ置かれる。
 // shoulders : 道の外側の草地の幅。急カーブの内側は自動で狭くなる。
 export default {
   id: 'soyokaze',
   name: 'そよかぜ岬サーキット',
   theme: 'meadow',
   seed: 7,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 0, 18],        // 0 スタート
@@ -20,8 +24,8 @@ export default {
     [10, 140, 0, 17],
     [52, 187, 2, 17],     // 3 最初の大きな左カーブ
     [117, 182, 5, 16],
-    [147, 139, 8, 16],    // 5 丘の頂上へ
-    [155, 61, 9, 16],
+    [147, 139, 8, 12.5],  // 5 丘の頂上へ。風車の中を通るので、ここだけ細い
+    [155, 61, 9, 12.5],
     [184, 28, 7, 16],     // 7 切り返し
     [240, 28, 4, 16],
     [272, 76, 2, 16],
@@ -41,7 +45,8 @@ export default {
   shoulder: 6,
   shoulders: [
     { from: 0, to: 2, side: 'both', width: 5 },
-    { from: 3, to: 5, side: 'both', width: 8 },
+    { from: 3, to: 4.7, side: 'both', width: 8 },
+    { from: 5.1, to: 5.9, side: 'both', width: 1.6 },
     { from: 11.5, to: 15.2, side: 'both', width: 3.5 },
     { from: 18, to: 20.5, side: 'both', width: 8 },
   ],
@@ -64,12 +69,25 @@ export default {
     { at: 9.4, length: 7, height: 1.3, width: 7, offset: 4 },
   ],
 
+  // 動く仕掛け。書き方は gimmicks.js
+  forks: [
+    {
+      from: 14.93, to: 18.13, gap: 20, cpu: 0.5,
+      L: { width: 16, sign: 'wide', dash: [0.33, 0.68] },
+      R: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+      decor: [{ type: 'windmill', every: 95, scale: [0.9, 1], from: 0.5 }, { type: 'tree', every: 17, scale: [0.8, 1.2] }, { type: 'flower', every: 7, scale: [0.9, 1.4] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'mill', at: 5.45, dir: 1 },
+    { type: 'hay', at: 13.75, dir: 1 },          // 右は海。左の山から転がって、がけの下へ落ちる
+  ],
+
   // アイテムの箱。道の幅いっぱいに自動で並ぶ(count で個数も決められる)
   itemBoxes: [
     { at: 1.75 },
     { at: 7.5 },
     { at: 11.8 },
-    { at: 18.2 },
   ],
 
   // コイン。at から count 枚が縦に並ぶ。offset: 横位置、slide: 1枚ごとに横へずれる量

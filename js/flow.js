@@ -24,6 +24,8 @@ const carOf = (id) => CONFIG.cars.find((c) => c.id === id);
 const thumb = (id) => h('img', { src: `${CONFIG.modelDir}thumbs/${id}.webp`, alt: '', draggable: false, onerror: (e) => { e.target.style.visibility = 'hidden'; } });
 /** コースの写真のカード */
 const shot = (tag, id, label, props) => h(tag, props, h('img', { src: photoOf(courseReady(id) ? id : 'soyokaze', true), alt: '', draggable: false }), h('b', {}, label));
+/** タイムアタックの記録の名前。コースの形が変わったら、前の記録は残したまま、新しく付ける */
+const timeId = (id) => { const c = recordId(id), rev = courseDef(c).rev; return rev ? `${c}@${rev}` : c; };
 const recordId = (id) => (courseReady(id) ? id : 'soyokaze');        // 代わりのコースで走ったタイムは、走ったコースに残す
 
 export class Flow {
@@ -109,15 +111,15 @@ export class Flow {
     this.app.menu();
     if (!going) this.gp = null;
     const online = this.mode === 'online', whole = this.mode === 'gp' || (online && this.online.set.gp), shots = h(`div.shots${this.mirror ? '.flip' : ''}`), now = h('div.now');
-    let cards = [], at = 0, picked = false, finger = false, tapped = null;
-    // タッチでは、1回目で選ぶだけにする。同じ所をもう一度押すか「けってい」で決まる。マウスとキーは、乗せた時に選んであるので1回で決まる
+    let cards = [], at = 0, picked = false, fresh = false, finger = false, tapped = null;
+    // タッチでは、1回目で選ぶだけにする。同じ所をもう一度押すか「けってい」で決まる。コースはマウスとキーなら1回で決まる。カップは、マウスでも1回目は選ぶだけ(乗せただけでは変えない)
     const touch = (e) => { finger = e.pointerType !== 'mouse'; };
     const sure = (key) => { const ok = !finger || tapped === key; finger = false; tapped = key; return ok; };
     const show = (i) => {
-      const cup = cupOf(this.cup), [id, label] = cup.courses[at = i], best = this.mode === 'time' && save.best(this.classId, id);
+      const cup = cupOf(this.cup), [id, label] = cup.courses[at = i], best = this.mode === 'time' && save.best(this.classId, timeId(id)), before = this.mode === 'time' && !best && timeId(id) !== recordId(id) && save.best(this.classId, recordId(id));
       cards.forEach((el, n) => el.classList.toggle('on', n === i));
       this._view(now, id, label, whole ? [h('em', {}, `${i + 1} / ${cup.courses.length}`), cup.name]
-        : [h('em', {}, cup.name), this.mode === 'time' ? `ベスト ${best ? formatTime(best.total) : '--:--.---'}` : '3周']);
+        : [h('em', {}, cup.name), this.mode === 'time' ? `ベスト ${best ? formatTime(best.total) : '--:--.---'}${before ? `(前のコースでは ${formatTime(before.total)})` : ''}` : '3周']);
     };
     const choose = (id) => {
       this.course = id;
@@ -132,6 +134,7 @@ export class Flow {
         this.cup = shots.dataset.cup = c.id;
         cards = c.courses.map(([id, label], i) => (whole ? shot('div.shot', id, label, {})
           : shot('button.shot', id, courseReady(id) ? label : 'じゅんび中', { disabled: !courseReady(id), onpointerdown: touch, onfocus: () => pick(i), onclick: () => { const ok = sure(id); pick(i); if (ok) choose(id); } })));
+        cards.forEach((el) => { el.dataset.hover = 150; });
         shots.replaceChildren(...cards);
         row.current = cups[CUPS.indexOf(c)];
         cups.forEach((b) => b.classList.toggle('on', b === row.current));
@@ -143,9 +146,10 @@ export class Flow {
     };
     const cups = CUPS.map((c) => h('button.cup', {
       disabled: !whole && !c.courses.some(([id]) => courseReady(id)),
-      onpointerdown: touch, onfocus: () => look(c),
-      onclick: () => { const byHand = finger, ok = sure(c.id); look(c); if (whole) { if (ok) decide(); } else if (!byHand) cards.find((b) => !b.disabled).focus(); },
+      onpointerdown: (e) => { touch(e); fresh = this.cup !== c.id; }, onfocus: () => look(c),
+      onclick: () => { const byHand = finger, ok = sure(c.id) && !fresh; fresh = false; look(c); if (whole) { if (ok) decide(); } else if (!byHand) cards.find((b) => !b.disabled).focus(); },
     }, h('span.icon', {}, cupArt(c.id)), h('b', {}, c.name), whole && !online && h('span.won', { html: trophySvg(save.trophy(this.classId, c.id)) })));
+    cups.forEach((b) => { b.dataset.hover = 'no'; });
     const row = h('div.row', {}, cups), mine = cups[CUPS.findIndex((c) => c.id === this.cup)], first = mine.disabled ? cups.find((b) => !b.disabled) : mine;
     this.ui.open('cups', { sub: this._sub(), title: whole ? 'カップをえらぶ' : `コースをえらぶ${this.mode === 'vs' ? `  ${(this.gp?.round ?? 0) + 1} / ${CONFIG.race.vsRaces}` : ''}`, back: () => (online ? this.online.room() : going ? this._quitVs() : this.carSelect()), focus: first, scenery: true }, row, h('div.pickRow', {}, now, go), shots);
     look(CUPS[cups.indexOf(first)]);
@@ -172,7 +176,7 @@ export class Flow {
     if (this.mode === 'vs') this.gp ||= { vs: true, round: 0, points: [], order: null };
     const cup = cupOf(this.cup), course = this.gp && !this.gp.vs ? cup.courses[this.gp.round][0] : this.course;
     this.course = course;
-    const best = solo ? save.best(this.classId, recordId(course)) : null;
+    const best = solo ? save.best(this.classId, timeId(course)) : null;
     this.app.race({
       def: courseDef(course, this.mirror), classId: this.mirror ? '150' : this.classId, cars: solo ? [this.car] : [this.car, ...this.rivals],
       options: { solo, grid: this.gp?.order || undefined }, best: solo ? best?.total ?? 0 : null, canRestart: !this.gp, title: courseName(course), photo: photoOf(recordId(course)),
@@ -251,7 +255,7 @@ export class Flow {
   }
 
   _timeResult(race) {
-    const laps = race.player.laps.lapTimes, total = race.player.finishTime, lap = Math.min(...laps), id = recordId(this.course);
+    const laps = race.player.laps.lapTimes, total = race.player.finishTime, lap = Math.min(...laps), id = timeId(this.course);
     const old = save.best(this.classId, id), fresh = save.addTime(this.classId, id, total, lap);
     const diff = old ? total - old.total : 0;
     this.ui.open('result', { wait: 0.6 }, h('div.card.time', {}, h('h2', {}, fresh.total ? '新記録!' : 'ゴール!'), h('strong', {}, formatTime(total)),

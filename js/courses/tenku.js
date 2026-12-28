@@ -5,6 +5,7 @@ export default {
   name: '天空回廊',
   theme: 'corridor',
   seed: 162,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 12, 18],          // 0 スタート
@@ -65,6 +66,18 @@ export default {
     { at: 7.3, length: 9, height: 2.2, width: 14 },
     { at: 20.3, length: 9, height: 2.3, width: 15 },
     { at: 12.4, length: 8, height: 1.6, width: 13 },
+  ],
+  forks: [
+    {
+      from: 9.83, to: 13.42, gap: 18, cpu: 0.5, hole: true,
+      L: { width: 16, sign: 'wide', dash: [0.33, 0.68] },
+      R: { width: 12, sign: 'danger', dash: [0.3, 0.68] },
+    },
+  ],
+  gimmicks: [
+    { type: 'statue', at: 4.33, dir: 1 },
+    { type: 'bell', at: 25.3, dir: 1 },
+    { type: 'statue', at: 11.62, lane: 'R' },
   ],
   itemBoxes: [
     { at: 1.8 },

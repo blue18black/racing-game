@@ -5,6 +5,7 @@ export default {
   name: 'ナイトハイウェイ',
   theme: 'highway',
   seed: 129,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 3, 18],          // 0 スタート
@@ -66,6 +67,18 @@ export default {
     { at: 14.6, length: 9, height: 2.3, width: 15 },
     { at: 16.2, length: 9, height: 2.3, width: 15 },
     { at: 22.4, length: 7, height: 1.4, width: 7, offset: -4 },
+  ],
+  forks: [
+    {
+      from: 21.2, to: 23.9, gap: 21, cpu: 0.5,
+      L: { width: 16, sign: 'wide', dash: [0.68] },
+      R: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+      decor: [{ type: 'tower', every: 62, scale: [0.85, 0.95], from: 0.6 }, { type: 'neonlamp', every: 15, scale: [1, 1] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'truck', at: 9.2, dir: 1 },
+    { type: 'wreck', at: 20.7, dir: 1 },
   ],
   itemBoxes: [
     { at: 1.7 },

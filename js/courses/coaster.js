@@ -5,6 +5,7 @@ export default {
   name: 'きらめきコースター',
   theme: 'carnival',
   seed: 140,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 4, 18],          // 0 スタート
@@ -66,12 +67,23 @@ export default {
     { at: 16.65, length: 9, height: 2.2, width: 16 },
     { at: 22.4, length: 7, height: 1.4, width: 7, offset: -4 },
   ],
+  forks: [
+    {
+      from: 20.08, to: 22.83, gap: 22, cpu: 0.5,
+      L: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+      R: { width: 13, sign: 'jump', up: 8, jump: true },
+      decor: [{ type: 'tent', every: 62, scale: [1, 1.1], from: 0.7 }, { type: 'balloons', every: 13, scale: [1, 1.3] }, { type: 'bulbs', every: 16, scale: [1, 1] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'coastercar', at: 9.9, dir: 1 },
+    { type: 'mallet', at: 25.35, dir: 1 },
+  ],
   itemBoxes: [
     { at: 1.8 },
     { at: 7.5 },
-    { at: 13.5 },
-    { at: 19.4 },
-    { at: 23.7 },
+    { at: 15.5 },
+    { at: 24.7 },
   ],
   coins: [
     { at: 0.5, offset: 4, count: 3 },

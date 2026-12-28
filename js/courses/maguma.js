@@ -5,6 +5,7 @@ export default {
   name: 'マグマ火山',
   theme: 'volcano',
   seed: 74,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 3, 18],          // 0 スタート
@@ -56,6 +57,19 @@ export default {
     { at: 12.9, length: 9, height: 2.2, width: 14 },
     { at: 14.6, length: 9, height: 2.2, width: 14 },
     { at: 19.9, length: 7, height: 1.4, width: 7, offset: -4 },
+  ],
+  forks: [
+    {
+      from: 9.13, to: 11.82, gap: 20, cpu: 0.5,
+      L: { width: 16, sign: 'wide', dash: [0.68] },
+      R: { width: 14, sign: 'danger', dash: [0.3, 0.68] },
+      decor: [{ type: 'spike', every: 11, scale: [1.2, 2.2] }, { type: 'lavarock', every: 13, scale: [1, 1.8] }, { type: 'deadtree', every: 29, scale: [1, 1.4] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'lavaball', at: 7.5, dir: 1 },
+    { type: 'fire', at: 19.0, dir: 1 },
+    { type: 'pillar', at: 10.48, lane: 'R' },
   ],
   itemBoxes: [
     { at: 1.7 },

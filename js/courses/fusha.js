@@ -5,6 +5,7 @@ export default {
   name: 'ふうしゃ高原',
   theme: 'highland',
   seed: 63,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 4, 20],          // 0 スタート
@@ -25,14 +26,15 @@ export default {
     [-128, -92, 6, 18],          // 15
     [-122, -152, 3, 19],          // 16
     [-84, -196, 2, 19],          // 17
-    [-30, -190, 3, 19],          // 18
-    [0, -140, 4, 20],          // 19
+    [-30, -190, 3, 14],          // 18 風車の中を通るので、ここだけ細い
+    [0, -140, 4, 14.5],          // 19
     [0, -70, 4, 20],          // 20
   ],
 
   shoulder: 9,
   shoulders: [
     { from: 8, to: 9.6, side: 'both', width: 4 },
+    { from: 18.35, to: 19.25, side: 'both', width: 1.6 },
   ],
   edges: [
     { from: 8.6, to: 9.6, side: 'both', type: 'drop' },
@@ -50,10 +52,21 @@ export default {
     { at: 3.3, length: 7, height: 1.4, width: 8, offset: -5 },
     { at: 13.3, length: 8, height: 1.6, width: 9, offset: 4 },
   ],
+  forks: [
+    {
+      from: 11.47, to: 14.28, gap: 20, cpu: 0.5,
+      L: { width: 16, sign: 'wide', dash: [0.33, 0.68] },
+      R: { width: 13, sign: 'jump', up: 5.5, jump: true },
+      decor: [{ type: 'windmill', every: 80, scale: [0.9, 1], from: 0.9 }, { type: 'sheep', every: 19, scale: [1, 1.2] }, { type: 'tulip', every: 5, scale: [1, 1.4] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'cheese', at: 7.27, dir: 1 },
+    { type: 'mill', at: 18.77, dir: 1, look: 'blue' },
+  ],
   itemBoxes: [
     { at: 1.8 },
     { at: 5.6 },
-    { at: 10.5 },
     { at: 16.4 },
   ],
   coins: [

@@ -4,12 +4,14 @@ import {
   Group, Matrix4, Quaternion, Vector3, SphereGeometry, PlaneGeometry, CircleGeometry, CanvasTexture, BoxGeometry, CylinderGeometry, ConeGeometry, TorusGeometry,
   Points, ShaderMaterial, AdditiveBlending, SRGBColorSpace, RepeatWrapping, BackSide, DoubleSide, Fog, HemisphereLight, DirectionalLight,
 } from 'three';
-import { EDGE_DROP, CURB_WIDTH } from './track.js';
+import { EDGE_DROP, CURB_WIDTH, ISLAND_EDGE, NOSE } from './track.js';
 import { PROPS } from './props.js';
 import { FINE } from './models.js';
+import { SIZE } from './gimmicks.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atDetail, noise3, part } from './shapes.js';
 import { Surfaces } from './surface.js';
+import { makeForks } from './forkView.js';
 
 /** 飾りの細かさ。2=いちばん細かい。重いPCでは main.js が下げる */
 export const LOD = { level: 2 };
@@ -73,6 +75,7 @@ export function buildTrackScene(scene, track, theme) {
   const weather = theme.weather && makeWeather(theme.weather, rand);
   if (weather) root.add(weather);
   if (track.def.bridges) root.add(makePillars(track, theme, terrain));
+  if (track.forks.length) root.add(makeForks(track));
   const panels = makePanels(track);
   root.add(panels.group);
   const lods = [];
@@ -233,11 +236,11 @@ function makePillars(track, theme, terrain) {
   for (let i = 0; i < track.count; i += every) {
     if (!track.bridge[i]) continue;
     for (const side of [-1, 1]) {
-      const d = side * track.hw[i] * 0.72, x = track.px[i] + track.rx[i] * d, z = track.pz[i] + track.rz[i] * d;
+      const d = track.fork[i] < 0 ? side * track.hw[i] * 0.72 : track.laneAt(i * track.ds, side).c, x = track.px[i] + track.rx[i] * d, z = track.pz[i] + track.rz[i] * d;
       let free = true;
       for (let j = 0; j < track.count && free; j++) if (!track.bridge[j] && Math.hypot(x - track.px[j], z - track.pz[j]) < track.hw[j] + Math.max(track.shL[j], track.shR[j]) + 1.5) free = false;
       for (let j = 0; j < track.count && free; j++) if (track.bridge[j] && track.py[j] < track.py[i] - 4 && Math.hypot(x - track.px[j], z - track.pz[j]) < track.hw[j] + 5) free = false;     // 下をくぐる橋の上にも立てない
-      const low = terrain.heightAt(x, z) - 1, top = track.py[i] - 0.9;
+      const low = terrain.heightAt(x, z) - 1, top = track.py[i] + track.upAt(i, d) - 0.9;
       if (!free || top - low < 2) continue;
       const w = 0.8, c = [[-w, -w], [w, -w], [w, w], [-w, w]];
       c.forEach((p, k) => { const q = c[(k + 1) % 4]; b.quad([x + p[0], low, z + p[1]], [x + p[0], top, z + p[1]], [x + q[0], top, z + q[1]], [x + q[0], low, z + q[1]], theme.cliff); });
@@ -260,7 +263,7 @@ const CURB = [[0, 0], [0.12, 0.05], [0.35, 0.08], [0.65, 0.08], [0.88, 0.05], [1
 function makeRoad(track, theme, surfaces, kind) {
   const b = new QuadBuilder(), soil = new QuadBuilder();
   const { count } = track;
-  const at = (i, d, dy = 0) => [track.px[i] + track.rx[i] * d, track.py[i] + dy, track.pz[i] + track.rz[i] * d];
+  const at = (i, d, dy = 0) => [track.px[i] + track.rx[i] * d, track.py[i] + track.upAt(i, d) + dy, track.pz[i] + track.rz[i] * d];
   const strip = (i, j, a0, a1, b0, b1, color, to = b) => to.quad(at(i, a0), at(i, a1), at(j, b1), at(j, b0), color);
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % count;
@@ -279,11 +282,12 @@ function makeRoad(track, theme, surfaces, kind) {
       } else pair(h0 + CW, h1 + CW, h0, h1, curb);
       pair(h0, h1, h0 - LW, h1 - LW, theme.line);
       // 側面(崖)
-      const bridge = track.bridge[i], depth = bridge ? 1.5 : drop ? 14 : 5;
+      const bridge = track.bridge[i], depth = (bridge ? 1.5 : drop ? 14 : 5) + (track.fork[i] >= 0 && !bridge ? Math.max(0, (side < 0 ? track.upL : track.upR)[i]) : 0);
       const e0 = side * (h0 + sh[i]), e1 = side * (h1 + sh[j]);
       const A = at(i, e0), A2 = at(i, e0, -depth), B = at(j, e1), B2 = at(j, e1, -depth);
       if (side > 0) b.quad(A, A2, B2, B, theme.cliff); else b.quad(B, B2, A2, A, theme.cliff);
     }
+    if (track.fork[i] >= 0 && track.fork[j] >= 0) { forkedRoad(b, soil, track, theme, i, j, at, strip, road, curb, off); continue; }
     if (track.bridge[i]) {                                    // 橋の裏側
       const l0 = -h0 - track.shL[i], l1 = -h1 - track.shL[j], r0 = h0 + track.shR[i], r1 = h1 + track.shR[j];
       b.quad(at(i, r0, -1.5), at(i, l0, -1.5), at(j, l1, -1.5), at(j, r1, -1.5), theme.cliff);
@@ -302,20 +306,63 @@ function makeRoad(track, theme, surfaces, kind) {
   return g;
 }
 
+/** 分かれ道の路面と、間の島。外側の縁石と崖は makeRoad が作る */
+function forkedRoad(b, soil, track, theme, i, j, at, strip, road, curb, off) {
+  const LW = 0.3, n = track.fork[i], h = [track.hw[i], track.hw[j]], gap = [track.ir[i] - track.il[i], track.ir[j] - track.il[j]], open = track.forks[n].hole && Math.min(...gap) > 3.8;      // open: 穴になっている所。細い先はふさぐ
+  for (const side of [-1, 1]) {
+    const inner = side < 0 ? [track.il[i], track.il[j]] : [track.ir[i], track.ir[j]], outer = h.map((v) => side * v);
+    const q = (a, c, color, to = b) => { const p = side < 0 ? [a, c] : [c, a]; strip(i, j, p[0][0], p[1][0], p[0][1], p[1][1], color, to); };        // a が外側、c が島の側
+    const go = (from, k) => from.map((v) => v + side * k), mid = [0, 1].map((e) => (inner[e] + outer[e]) / 2), dash = i % 6 < 2 && gap[0] > 1 ? 0.14 : 0;
+    q(go(outer, -LW), go(mid, dash), road); q(go(mid, -dash), go(inner, LW), road);
+    if (dash) q(go(mid, dash), go(mid, -dash), theme.line);
+    q(go(inner, LW), inner, theme.line);
+    const cw = gap.map((g) => Math.min(CURB_WIDTH, g / 2)), ins = gap.map((g) => Math.min(ISLAND_EDGE, g / 2)), c1 = inner.map((v, e) => v - side * cw[e]), s1 = inner.map((v, e) => v - side * ins[e]);
+    q(inner, c1, curb); q(c1, s1, off, soil);
+    if (open) {                                                    // 穴のふちの側面と、裏側
+      const A = at(i, s1[0]), A2 = at(i, s1[0], -1.5), B = at(j, s1[1]), B2 = at(j, s1[1], -1.5);
+      if (side < 0) b.quad(A, A2, B2, B, theme.cliff); else b.quad(B, B2, A2, A, theme.cliff);
+    }
+    if (track.bridge[i]) {
+      const sh = side < 0 ? track.shL : track.shR, o0 = side * (h[0] + sh[i]), o1 = side * (h[1] + sh[j]), end = open ? s1 : [0, 1].map((e) => (track.il[e ? j : i] + track.ir[e ? j : i]) / 2), P = side > 0 ? [o0, end[0], end[1], o1] : [end[0], o0, o1, end[1]];
+      b.quad(at(i, P[0], -1.5), at(i, P[1], -1.5), at(j, P[2], -1.5), at(j, P[3], -1.5), theme.cliff);
+    }
+  }
+  if (open) return;
+  const N = 8, row = (k, e) => {                                    // 島の土。真ん中がなだらかに高い
+    const g = gap[e ? 1 : 0], ins = Math.min(ISLAND_EDGE, g / 2), t = k / N;
+    return at(e ? j : i, (e ? track.il[j] : track.il[i]) + ins + (g - ins * 2) * t, Math.min(1.5, Math.max(0, g - 3) * 0.16) * Math.sin(Math.PI * t));
+  };
+  for (let k = 0; k < N; k++) soil.quad(row(k, 0), row(k + 1, 0), row(k + 1, 1), row(k, 1), off);
+}
+
 // ---------- 柵 ----------
+/** 柵を立てる線の一覧。道の両側と、分かれ道の島の両側。{ side: 柵の外の向き, d(i): 横位置, edge } */
+function fenceLines(track) {
+  const lines = [-1, 1].map((side) => { const sh = side < 0 ? track.shL : track.shR; return { side, d: (i) => side * (track.hw[i] + sh[i]), edge: fenceEdge(track, side) }; });
+  if (track.forks.length) for (const side of [1, -1]) lines.push({ side, d: (i) => (side > 0 ? track.il[i] + ISLAND_EDGE : track.ir[i] - ISLAND_EDGE), edge: Array.from(track.fork, (f, i) => (f >= 0 && track.ir[i] - track.il[i] >= NOSE ? 0 : EDGE_DROP)) });
+  return lines;
+}
+/** 端の種類。踏切の所は、列車が通れるように柵をあける */
+function fenceEdge(track, side) {
+  const edge = Array.from(side < 0 ? track.edgeL : track.edgeR);
+  for (const g of track.gimmicks.list) {
+    const gaps = g.form === 'cross' ? [[g.s, 2.6]] : g.form === 'traffic' && side === g.dir ? [[g.s + 15, 10], [g.s + SIZE[g.type].run - 15, 10]] : [];      // [道にそった位置, 前後の長さ]
+    for (const [s, far] of gaps) for (let i = 0; i < track.count; i++) if (Math.abs(mod((i * track.length) / track.count - s + track.length / 2, track.length) - track.length / 2) < far) edge[i] = EDGE_DROP;
+  }
+  return edge;
+}
 function makeFence(track, theme) {
   const b = new QuadBuilder();
   const { count } = track;
-  for (const side of [-1, 1]) {
-    const sh = side < 0 ? track.shL : track.shR, edge = side < 0 ? track.edgeL : track.edgeR;
+  for (const { side, d: line, edge } of fenceLines(track)) {
     const at = (i, dd, y) => {
-      const d = side * (track.hw[i] + sh[i] + dd);
-      return [track.px[i] + track.rx[i] * d, track.py[i] + y, track.pz[i] + track.rz[i] * d];
+      const d = line(i) + side * dd;
+      return [track.px[i] + track.rx[i] * d, track.py[i] + track.upAt(i, line(i)) + y, track.pz[i] + track.rz[i] * d];
     };
     for (let i = 0; i < count; i++) {
       if (edge[i] === EDGE_DROP) continue;
       const j = (i + 1) % count;
-      for (const y of [0.35, 0.85]) {
+      if (edge[j] !== EDGE_DROP || track.fork[i] < 0) for (const y of [0.35, 0.85]) {
         b.quad(at(i, 0, y), at(j, 0, y), at(j, 0, y + 0.28), at(i, 0, y + 0.28), theme.fence.rail);
         b.quad(at(i, 0, y + 0.28), at(j, 0, y + 0.28), at(j, 0.1, y + 0.28), at(i, 0.1, y + 0.28), theme.fence.rail);
       }
@@ -337,16 +384,15 @@ function makeFence(track, theme) {
 function makeRichFence(track, theme, lods) {
   const group = new Group(), { count } = track, K = 10, pos = [], idx = [], cells = new Map(), glow = theme.fence.glow;
   const mat = (o) => new (glow ? MeshBasicMaterial : MeshLambertMaterial)(o);
-  for (const side of [-1, 1]) {
-    const sh = side < 0 ? track.shL : track.shR, edge = side < 0 ? track.edgeL : track.edgeR;
-    const out = (i, dd) => { const d = side * (track.hw[i] + sh[i] + dd); return [track.px[i] + track.rx[i] * d, track.pz[i] + track.rz[i] * d]; };
+  for (const { side, d: line, edge } of fenceLines(track)) {
+    const high = (i) => track.py[i] + track.upAt(i, line(i)), out = (i, dd) => { const d = line(i) + side * dd; return [track.px[i] + track.rx[i] * d, track.pz[i] + track.rz[i] * d]; };
     for (const y of [0.5, 1]) for (let i = 0, last = -1; i <= count; i++) {
       const n = i % count;
       if (edge[n] === EDGE_DROP && edge[(n + count - 1) % count] === EDGE_DROP) { last = -1; continue; }
       const start = pos.length / 3;
       for (let k = 0; k < K; k++) {
         const a = (k / K) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), [x, z] = out(n, 0.05 + Math.sign(c) * Math.abs(c) ** 0.6 * 0.07);
-        pos.push(x, track.py[n] + y + Math.sign(s) * Math.abs(s) ** 0.6 * 0.135, z);
+        pos.push(x, high(n) + y + Math.sign(s) * Math.abs(s) ** 0.6 * 0.135, z);
       }
       if (last >= 0) for (let k = 0; k < K; k++) { const l = (k + 1) % K, A = last + k, B = last + l, C = start + l, D = start + k; if (side > 0) idx.push(A, B, C, A, C, D); else idx.push(A, C, B, A, D, C); }
       last = edge[n] === EDGE_DROP ? -1 : start;
@@ -355,7 +401,7 @@ function makeRichFence(track, theme, lods) {
       if (edge[i] === EDGE_DROP) continue;
       const [x, z] = out(i, 0.05), key = `${Math.floor(x / AREA)},${Math.floor(z / AREA)}`;
       if (!cells.has(key)) cells.set(key, []);
-      cells.get(key).push(new Matrix4().makeRotationY(Math.atan2(track.tx[i], track.tz[i])).setPosition(x, track.py[i], z));
+      cells.get(key).push(new Matrix4().makeRotationY(Math.atan2(track.tx[i], track.tz[i])).setPosition(x, high(i), z));
     }
   }
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g.computeVertexNormals();
@@ -571,7 +617,7 @@ function makeSigns(track) {
     const mesh = new InstancedMesh(g, new MeshBasicMaterial({ map: tex, side: DoubleSide }), list.length);
     list.forEach((s, n) => {
       const yaw = Math.atan2(track.tx[s.i], track.tz[s.i]) + Math.PI + (right ? -0.45 : 0.45);
-      m.compose(new Vector3(track.px[s.i] + track.rx[s.i] * s.d, track.py[s.i] + 2.1, track.pz[s.i] + track.rz[s.i] * s.d), q.setFromAxisAngle(up, yaw), new Vector3(1, 1, 1));
+      m.compose(new Vector3(track.px[s.i] + track.rx[s.i] * s.d, track.py[s.i] + track.upAt(s.i, s.d) + 2.1, track.pz[s.i] + track.rz[s.i] * s.d), q.setFromAxisAngle(up, yaw), new Vector3(1, 1, 1));
       mesh.setMatrixAt(n, m);
     });
     mesh.computeBoundingSphere();
@@ -611,8 +657,7 @@ function makePanels(track) {
       const t = k / n;
       for (const e of [-1, 1]) {
         const p = track.pointAt(s + len * t, d + (e * width) / 2);
-        const base = track.pointAt(s + len * t, 1e4).y;    // ジャンプ台を含まない路面の高さ
-        pos.push(p.x, base + lift + height * t, p.z);
+        pos.push(p.x, p.base + lift + height * t, p.z);
         uv.push(e < 0 ? 0 : 1, t * reps);
       }
       if (k < n) { const a = k * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
@@ -642,8 +687,7 @@ function makePanels(track) {
     const b = new QuadBuilder();
     const P = (t, e, top) => {
       const p = track.pointAt(r.s + r.length * t, r.d + (e * r.width) / 2);
-      const base = track.pointAt(r.s + r.length * t, 1e4).y;
-      return [p.x, base + (top ? r.height * t : 0), p.z];
+      return [p.x, p.base + (top ? r.height * t : 0), p.z];
     };
     for (const e of [-1, 1]) b.quad(P(0, e, 0), P(1, e, 0), P(1, e, 1), P(0, e, 0), 0xa9683a);
     b.quad(P(1, -1, 0), P(1, 1, 0), P(1, 1, 1), P(1, -1, 1), 0xa9683a);
@@ -659,7 +703,10 @@ function placeProps(root, track, theme, terrain, rand, lods) {
   const between = ([a, b]) => a + (b - a) * rand();
   const n = track.def.points.length;
 
+  const busy = track.gimmicks.list.map((g) => { const p = track.pointAt(g.s); return [p, Math.sin(p.yaw), Math.cos(p.yaw), g.fence + 15, g.type === 'mill' ? 16 : 7]; });
+  for (const g of track.gimmicks.list) if (g.form === 'traffic') for (let a = -14; a <= SIZE[g.type].run + 14; a += 14) { if (a > 48 && a < SIZE[g.type].run - 48) continue; const p = track.pointAt(g.s + a); busy.push([p, Math.sin(p.yaw), Math.cos(p.yaw), g.fence + 12, 8]); }      // 動く仕掛けのまわりには置かない
   const clear = (x, z, radius) => {
+    if (busy.some(([p, tx, tz, far, long]) => { const dx = x - p.x, dz = z - p.z; return Math.abs(dx * tx + dz * tz) < long + radius && Math.abs(dz * tx - dx * tz) < far + radius; })) return false;
     for (let i = 0; i < track.count; i += 2) {
       const dx = x - track.px[i], dz = z - track.pz[i];
       const sh = dx * track.rx[i] + dz * track.rz[i] > 0 ? track.shR[i] : track.shL[i];
@@ -681,12 +728,20 @@ function placeProps(root, track, theme, terrain, rand, lods) {
         const sh = side < 0 ? track.shL[p.i] : track.shR[p.i];
         const q = track.pointAt(s0 + s, side * (p.hw + sh + between(d.dist)));
         const scale = between(d.scale);
-        if (d.onRoad) { add(d.type, q.x, p.y, q.z, scale, p.yaw + Math.PI); continue; }       // 橋の縁に立てる飾り
+        if (d.onRoad) { add(d.type, q.x, q.base, q.z, scale, p.yaw + Math.PI); continue; }       // 橋の縁に立てる飾り
         if (!clear(q.x, q.z, PROPS[d.type].radius * scale * (fixed ? 0 : 1))) continue;
         const y = terrain.heightAt(q.x, q.z);
         if (y < theme.water.level + 1.2) continue;       // 海の中には置かない
         add(d.type, q.x, y - 0.1, q.z, scale, fixed ? p.yaw + Math.PI : rand() * Math.PI * 2);
       }
+    }
+  }
+  for (const f of track.forks) for (const d of f.decor || []) {              // 分かれ道の島の飾り
+    for (let s = (d.from ?? 0.5) * d.every; s < f.len; s += d.every) {
+      const q = track.pointAt(f.s + s), scale = between(d.scale || [1, 1]), mid = (track.il[q.i] + track.ir[q.i]) / 2, room = (track.ir[q.i] - track.il[q.i]) / 2 - ISLAND_EDGE - 0.3 - PROPS[d.type].radius * scale;
+      if (room < 0) continue;
+      const p = track.pointAt(f.s + s, mid + (rand() * 2 - 1) * Math.min(room, 3));
+      add(d.type, p.x, p.y + 0.4 - (d.sink || 0), p.z, scale, d.straight ? p.yaw + Math.PI : rand() * Math.PI * 2);
     }
   }
   for (const p of track.def.props || []) {

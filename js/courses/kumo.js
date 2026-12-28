@@ -5,6 +5,7 @@ export default {
   name: 'くもの上の道',
   theme: 'cloud',
   seed: 118,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 10, 19],          // 0 スタート
@@ -58,6 +59,17 @@ export default {
     { at: 9.4, length: 10, height: 2.6, width: 16 },
     { at: 10.7, length: 9, height: 2.2, width: 15 },
     { at: 14.6, length: 9, height: 2.2, width: 15 },
+  ],
+  forks: [
+    {
+      from: 12.25, to: 15.22, gap: 18, cpu: 0.5, hole: true,
+      L: { width: 13, sign: 'jump', up: 7, jump: true },
+      R: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+    },
+  ],
+  gimmicks: [
+    { type: 'cloud', at: 3.9, dir: 1 },
+    { type: 'propeller', at: 18.4, dir: 1 },
   ],
   itemBoxes: [
     { at: 1.8 },

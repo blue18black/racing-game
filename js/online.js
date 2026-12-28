@@ -8,7 +8,7 @@ import { formatTime } from './race.js';
 import { save } from './save.js';
 import { cupArt, h, mapSvg, photoOf } from './ui.js';
 
-const N = CONFIG.net, VERSION = 2;
+const N = CONFIG.net, VERSION = 3;
 const CLASS = { 50: '50cc', 100: '100cc', 150: '150cc', mirror: 'ミラー' };
 const ERRORS = {
   offline: 'つながりませんでした。インターネットの接続を確かめて、もう一度お試しください',

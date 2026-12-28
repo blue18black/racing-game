@@ -5,6 +5,7 @@ export default {
   name: 'オーロラ雪原',
   theme: 'aurora',
   seed: 107,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 2, 19],          // 0 スタート
@@ -56,6 +57,20 @@ export default {
     { at: 11.8, length: 10, height: 2.5, width: 16 },
     { at: 5.6, length: 7, height: 1.4, width: 7, offset: 4 },
     { at: 18.5, length: 7, height: 1.4, width: 7, offset: -4 },
+  ],
+  forks: [
+    {
+      from: 10.9, to: 14, gap: 20, cpu: 0.5,
+      L: { width: 12, sign: 'danger', dash: [0.3, 0.68] },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'igloo', every: 70, scale: [1, 1], from: 0.75 }, { type: 'crystal', every: 19, scale: [1, 1.6] }, { type: 'penguin', every: 8, scale: [1, 1.2] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'ice', at: 9.4, dir: 1 },
+    { type: 'ice', at: 9.75, dir: -1, phase: 1.9 },
+    { type: 'icicle', at: 21.8, dir: 1 },
+    { type: 'icicle', at: 12.45, lane: 'L' },
   ],
   itemBoxes: [
     { at: 1.8 },

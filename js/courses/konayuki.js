@@ -5,6 +5,7 @@ export default {
   name: 'こなゆき峠',
   theme: 'snow',
   seed: 41,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 0, 18],          // 0 スタート
@@ -55,11 +56,22 @@ export default {
     { at: 12.4, length: 10, height: 2.6, width: 15 },
     { at: 17.5, length: 7, height: 1.4, width: 7, offset: -4 },
   ],
+  forks: [
+    {
+      from: 12.26, to: 14.89, gap: 20, cpu: 0.5,
+      L: { width: 16, sign: 'wide', dash: [0.68] },
+      R: { width: 13, sign: 'jump', ramp: [0.52], dash: [0.3, 0.76] },
+      decor: [{ type: 'cabin', every: 90, scale: [1, 1], from: 0.95 }, { type: 'snowpine', every: 12, scale: [0.8, 1.3] }, { type: 'snowman', every: 37, scale: [1, 1.1] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'snowball', at: 7.67, dir: 1 },
+    { type: 'plow', at: 19.87, dir: 1 },
+  ],
   itemBoxes: [
     { at: 1.75 },
     { at: 6.4 },
-    { at: 11.2 },
-    { at: 16.3 },
+    { at: 17.3 },
   ],
   coins: [
     { at: 0.5, offset: 4, count: 3 },

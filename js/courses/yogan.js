@@ -5,6 +5,7 @@ export default {
   name: '溶岩の城',
   theme: 'castle',
   seed: 151,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 6, 18],          // 0 スタート
@@ -63,11 +64,23 @@ export default {
     { at: 14.7, length: 9, height: 2.2, width: 14 },
     { at: 1.5, length: 7, height: 1.4, width: 7, offset: -5 },
   ],
+  forks: [
+    {
+      from: 2.54, to: 6.38, gap: 14, cpu: 0.5,
+      L: { width: 13, sign: 'jump', up: 6, jump: true },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'brazier', every: 15, scale: [1, 1.2] }, { type: 'spike', every: 19, scale: [1, 1.6] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'iron', at: 7.7, dir: 1 },
+    { type: 'fire', at: 19.27, dir: 1 },
+  ],
   itemBoxes: [
-    { at: 1.8 },
-    { at: 6.6 },
-    { at: 11.8 },
-    { at: 17.5 },
+    { at: 8.9 },
+    { at: 12.8 },
+    { at: 17 },
+    { at: 21.2 },
   ],
   coins: [
     { at: 0.5, offset: 4, count: 3 },

@@ -45,8 +45,14 @@ export class Ui {
     this.root = $('menu');
     this.scenery = new Scenery($('scenery'));
     this.back = null; this.readyAt = 0; this.quietUntil = 0;
-    // マウスを乗せたら選ぶ
-    addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const b = e.target.closest?.('button'); if (b && this.active?.contains(b) && usable(b)) b.focus(); } });
+    // マウスを乗せたら選ぶ。data-hover="no" は押すまで選ばない。数字なら、その時間(ミリ秒)とどまったときだけ選ぶ(通りすぎただけでは変えない)
+    addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return;
+      const b = e.target.closest?.('button'), wait = b?.dataset.hover;
+      if (b && b === this.over) return;
+      this.over = b; clearTimeout(this.rest);
+      if (!b || wait === 'no' || !this.active?.contains(b) || !usable(b)) return;
+      if (wait) this.rest = setTimeout(() => { if (b.isConnected && b.matches(':hover')) b.focus(); }, +wait); else b.focus();
+    });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
     // 選んだとき、押したときの音
     for (const root of [this.root, $('pause')]) {

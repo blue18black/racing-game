@@ -2,6 +2,7 @@
 import { save } from './save.js';
 import { RECORDED } from './songs.js';
 import { CONFIG } from './config.js';
+import { ringing } from './gimmicks.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -81,6 +82,8 @@ export const SFX = {
   // 走り
   hop: (c) => { tone(c, { f: 150, to: 290, dur: 0.11, type: 'sine', vol: 0.26 }); hiss(c, { f: 900, to: 1700, dur: 0.09, vol: 0.09 }); },
   land: (c, v = 1) => { hiss(c, { f: 420, to: 130, dur: 0.14, type: 'lowpass', vol: 0.32 * v }); tone(c, { f: 120, to: 55, dur: 0.12, type: 'sine', vol: 0.34 * v }); },
+  bell: (c, v = 1) => { key(c, { f: 740, dur: 0.3, vol: 0.2 * v, ratio: 3.5, depth: 2 }); key(c, { f: 620, dur: 0.3, vol: 0.14 * v, ratio: 2.8, depth: 2 }); },
+  whistle: (c, v = 1) => { for (const f of [523, 659, 784]) tone(c, { f: f * 0.97, to: f, dur: 0.75, type: 'triangle', vol: 0.1 * v, attack: 0.05, hold: 0.4 }); hiss(c, { f: 2200, dur: 0.7, vol: 0.07 * v, attack: 0.05 }); },
   ramp: (c) => hiss(c, { f: 500, to: 2600, dur: 0.35, vol: 0.14, attack: 0.05 }),
   trick: (c) => { hiss(c, { f: 1200, to: 5200, dur: 0.28, vol: 0.13 }); keys(c, [659, 880, 1109], 0.04, { dur: 0.4, vol: 0.1 }); },
   charge1: (c) => { tone(c, { f: 620, to: 1240, dur: 0.16, type: 'sawtooth', vol: 0.09, cut: 4200 }); hiss(c, { f: 5200, dur: 0.12, vol: 0.12 }); },
@@ -374,6 +377,13 @@ class Audio {
     L.spark.set(sliding && k.driftLevel > 0 ? 0.035 + k.driftLevel * 0.02 : 0, { tone: 5200 + k.driftLevel * 900 });
     L.rough.set(k.offroad && k.grounded ? 0.34 * Math.min(1, v * 1.6) : 0, {});
     L.wind.set(k.bullet > 0 ? 0.3 : k.boost > 0 ? 0.16 : !k.grounded ? 0.09 : Math.max(0, v - 0.6) * 0.06, { tone: k.bullet > 0 ? 500 : 700 + v * 700 });
+
+    // 踏切
+    for (const g of k.track.gimmicks.list) if (g.form === 'cross') {
+      const beat = ringing(g, race.time + g.phase) ? Math.floor(race.time / 0.4) : null;
+      if (beat !== null && beat !== g.beat) { const at = place(g.x, g.z, 95); if (at.gain > 0.01) this.sfx(g.beat === null ? 'whistle' : 'bell', at); }
+      g.beat = beat;
+    }
 
     // 自分の出来事
     for (const e of k.events) {

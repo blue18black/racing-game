@@ -5,6 +5,7 @@ export default {
   name: 'ネオンシティ',
   theme: 'neon',
   seed: 52,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 0, 18],          // 0 スタート
@@ -56,11 +57,21 @@ export default {
     { at: 16.7, length: 8, height: 1.8, width: 8, offset: 3 },
     { at: 22.3, length: 7, height: 1.4, width: 12 },
   ],
+  forks: [
+    {
+      from: 15, to: 18.2, gap: 18, cpu: 0.5, hole: true,
+      L: { width: 13, sign: 'jump', up: 6, jump: true },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+    },
+  ],
+  gimmicks: [
+    { type: 'taxi', at: 12.3, dir: 1 },
+  ],
   itemBoxes: [
     { at: 1.85 },
     { at: 6.7 },
     { at: 11.6 },
-    { at: 19.4 },
+    { at: 20.1 },
   ],
   coins: [
     { at: 0.5, offset: -4, count: 3 },

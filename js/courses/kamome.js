@@ -5,6 +5,7 @@ export default {
   name: 'かもめ港',
   theme: 'harbour',
   seed: 21,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 1, 18],          // 0 スタート
@@ -49,6 +50,20 @@ export default {
   ramps: [
     { at: 14.05, length: 9, height: 2.1, width: 13 },
     { at: 4.5, length: 7, height: 1.4, width: 6, offset: -5 },
+  ],
+  forks: [
+    {
+      from: 8.05, to: 11.47, gap: 17, cpu: 0.5,
+      L: { width: 13, sign: 'jump', up: 5, jump: true, dash: [0.32] },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'container', every: 22, scale: [0.9, 1] }, { type: 'crate', every: 9, scale: [0.9, 1.3] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'container', at: 3.35, dir: 1 },
+    { type: 'container', at: 3.8, dir: -1, phase: 1.5 },
+    { type: 'forklift', at: 17.3, dir: 1 },
+    { type: 'forklift', at: 17.7, dir: -1, phase: 1.2 },
   ],
   itemBoxes: [{ at: 2.0 }, { at: 5.6 }, { at: 10.4 }, { at: 16.4 }],
   coins: [

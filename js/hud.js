@@ -78,7 +78,7 @@ export class Hud {
   _ink() {
     const art = [1, 2, 3, 4].map((n) => inkSplat(n));
     //  横%, 縦%, 大きさvmin
-    const at = [[24, 30, 74], [77, 34, 78], [50, 12, 56], [20, 78, 70], [81, 80, 74], [53, 99, 46], [4, 52, 50], [97, 56, 50], [38, 46, 32], [63, 56, 34]];
+    const at = [[23, 30, 65], [78, 34, 69], [50, 11, 49], [19, 78, 62], [82, 80, 65], [53, 100, 41], [3, 52, 44], [98, 56, 44], [37, 46, 28], [64, 56, 30]];
     at.forEach(([x, y, size], i) => {
       const b = document.createElement('i');
       b.style.cssText = `left:${x}%;top:${y}%;width:${size}vmin;background-image:url(${art[i % 4]});--flip:${i % 3 === 1 ? -1 : 1};animation-delay:${i * 0.035}s,${0.3 + (i % 4) * 0.25}s`;
@@ -166,8 +166,11 @@ export class Hud {
     g.lineJoin = 'round';
     for (const [w, col] of [[11, 'rgba(20,40,80,.55)'], [7, '#fff']]) {
       g.beginPath();
-      for (let i = 0; i < t.count; i += 3) g.lineTo(...this.map(t.px[i], t.pz[i]));
-      g.closePath(); g.lineWidth = w * dpr; g.strokeStyle = col; g.stroke();
+      for (const side of t.forks.length ? [-1, 1] : [0]) {          // 分かれ道は2本に見えるよう、少し広げてかく
+        for (let i = 0; i < t.count; i += 3) { const d = t.laneAt(i * t.ds, side).c * 1.7 * Math.min(1, Math.max(0, t.ir[i] - t.il[i]) / 6); g[i ? 'lineTo' : 'moveTo'](...this.map(t.px[i] + t.rx[i] * d, t.pz[i] + t.rz[i] * d)); }
+        g.closePath();
+      }
+      g.lineWidth = w * dpr; g.strokeStyle = col; g.stroke();
     }
     const [sx, sz] = this.map(t.px[0], t.pz[0]);
     g.fillStyle = '#ff4b4b'; g.fillRect(sx - 6 * dpr, sz - 1.5 * dpr, 12 * dpr, 3 * dpr);

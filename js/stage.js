@@ -8,6 +8,7 @@ import { Kart } from './kart.js';
 import { KartView } from './kartView.js';
 import { Particles, Party, SkidMarks, Sparks, SpeedLines } from './effects.js';
 import { ItemsView, Shards } from './itemsView.js';
+import { GimmicksView } from './gimmicksView.js';
 import { itemMaterial } from './itemModels.js';
 import { Race } from './race.js';
 
@@ -30,6 +31,7 @@ export class Stage {
     const theme = THEMES[def.theme], scene = (this.scene = new Scene());
     this.track = new Track(def);
     this.world = buildTrackScene(scene, this.track, theme);
+    this.gimmicks = new GimmicksView(scene, this.track, this.world.terrainHeight);
     this.particles = new Particles(scene); this.sparks = new Sparks(scene); this.skids = new SkidMarks(scene); this.shards = new Shards(scene); this.lines = new SpeedLines(scene);
     this.party = new Party(this.particles, this.shards);
     this.itemsView = new ItemsView(scene, this);
@@ -67,6 +69,7 @@ export class Stage {
     this.shards.update(dt);
     this.lines.update(dt, boost, aspect);
     this.world.update(time, camera);
+    this.gimmicks.update(this.race.time ? this.race.time - (1 - alpha) * step : time);          // コース紹介の間も動かす
   }
 
   /** 隠れている物(アイテムやロケットなど)も一度描いて、レース中に描画の準備で止まらないようにする */

@@ -1,5 +1,6 @@
 // CPUの運転。人間と同じ入力(アクセル・ハンドル・ジャンプ)を作るだけで、走りの計算は Kart に任せる。
 import { CONFIG } from './config.js';
+import { SIZE } from './gimmicks.js';
 
 const P = CONFIG.physics, D = CONFIG.drift;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -30,12 +31,17 @@ export class CpuDriver {
 
   _line(dt, v, others) {
     const { kart: k, track: t } = this, l = k.loc;
+    // 分かれ道の前で、どちらへ行くか決める
+    const f = t.forkNear(l.s, 85);
+    if (f !== this.fork) { this.fork = f; this.side = f ? (Math.random() < (f.cpu ?? 0.5) ? -1 : 1) : 0; }
+    if (l.lane) this.side = l.lane;
+    const way = t.laneAt(l.s + (l.gap ? 8 + v * 0.45 : v * 1.5), this.side || 0, this.way ||= {});
     const inside = clamp(this._curve(l.s + 6, v * 1.2) * 20, -0.45, 0.45);
     const wobble = Math.sin(this.time * 0.5 + this.phase) * 0.14 * this.level.wobble * (k.ink > 0 ? 3 : 1);
-    let d = (this.lane * 0.65 + inside + wobble) * l.hw;
+    let d = (this.lane * 0.65 + inside + wobble) * way.b + way.c;
     for (const p of t.dashPanels) {
       const ahead = mod(p.s - l.s, t.length);
-      if (ahead < 48 && Math.abs(p.d - l.d) < 10 && this.lane * 0.5 + 0.5 < this.level.panel) d = p.d + this.lane * p.width * 0.3;
+      if (ahead < 48 && Math.abs(p.d - l.d) < 10 && Math.abs(p.d - way.c) < way.b && this.lane * 0.5 + 0.5 < this.level.panel) d = p.d + this.lane * p.width * 0.3;
     }
     if (this.items) {
       // 箱やコインの列へ寄り、置いてあるワナはよける
@@ -59,12 +65,32 @@ export class CpuDriver {
       if (o === k || o.rescue) continue;
       const ahead = mod(o.loc.s - l.s, t.length) - o.reach - k.reach, side = o.loc.d - l.d, wide = o.radius + k.radius;
       if (ahead > 0 && ahead < 9 && Math.abs(side) < wide + 0.5 && o.speed < k.speed + 1) {
-        const dir = Math.abs(o.loc.d) > l.hw * 0.5 ? -Math.sign(o.loc.d) : side >= 0 ? -1 : 1;
+        const dir = Math.abs(o.loc.d - l.c) > l.b * 0.5 ? -Math.sign(o.loc.d - l.c) : side >= 0 ? -1 : 1;
         d = o.loc.d + dir * (wide + 1.1);
       }
     }
-    d = clamp(d, -(l.hw - 1.8), l.hw - 1.8);
-    this.targetD += clamp(d - this.targetD, -7 * dt, 7 * dt);
+    const room = Math.max(1, way.b - 1.8), keep = (x) => clamp(x, way.c - room, way.c + room);
+    d = keep(d);
+    const dodge = this._dodge(d, v), quick = f ? 16 : dodge === null ? 7 : 12;
+    this.targetD += clamp((dodge === null ? d : keep(dodge)) - this.targetD, -quick * dt, quick * dt);
+  }
+
+  /** 動く仕掛けをよける横位置。着く頃にふさがっている所を先に調べる。よけなくてよければ null。たまに見落とす */
+  _dodge(d, v) {
+    const { kart: k, track: t } = this, l = k.loc, G = t.gimmicks;
+    let near = null, ahead = Infinity;
+    for (const g of G.list) { if (g.lane && g.lane !== this.side) continue; const past = { cups: 14, jet: 7, bolt: 5, traffic: SIZE.truck.run + 12 }[g.form] ?? 2.5, a = mod(g.s - l.s + past, t.length) - past; if (a < v * 1.9 && a < ahead) { near = g; ahead = a; } }
+    if (near !== this.seen) { this.seen = near; this.careless = Math.random() > this.level.dodge; }
+    if (!near || this.careless || k.bullet > 0) return null;
+    const bad = G.blocked(near, ahead, v, k.halfW + 0.9), g0 = near.c, edge = (near.lane ? near.hw : l.hw) - 1.4, free = (x) => bad.every(([a, b]) => x <= a || x >= b);
+    if (!bad.length || free(d) && free(l.d)) return null;
+    let best = null, cost = Infinity;
+    for (const x of [d, l.d, ...bad.flat()]) {
+      if (Math.abs(x - g0) > edge || !free(x)) continue;
+      const c = Math.abs(x - l.d) + Math.abs(x - d) * 0.3 + Math.abs(x - this.targetD) * 0.3;
+      if (c < cost) { cost = c; best = x; }
+    }
+    return best;
   }
 
   update(dt, others) {
@@ -96,7 +122,7 @@ export class CpuDriver {
     } else { this.onRamp = false; this.trick = false; }
 
     // 壁に向かって動けなくなったら、少し下がってやり直す
-    this.stuck = k.speed < 3 && k.grounded && !k.rescue && !k.spin ? this.stuck + dt : 0;
+    this.stuck = k.speed < 3 && k.grounded && !k.rescue && !k.spin && !this.seen ? this.stuck + dt : 0;
     if (this.stuck > 1.4) { this.back = 0.9; this.stuck = 0; }
     if (this.back > 0) { this.back -= dt; o.accel = false; o.brake = true; o.jump = false; o.steer = -Math.sign(e || 1); }
     return o;

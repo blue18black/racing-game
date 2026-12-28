@@ -5,6 +5,7 @@ export default {
   name: '夜明けの灯台',
   theme: 'dawn',
   seed: 85,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 2, 18],          // 0 スタート
@@ -54,10 +55,21 @@ export default {
     { at: 14.5, length: 9, height: 2.3, width: 15 },
     { at: 10.9, length: 7, height: 1.4, width: 7, offset: 3 },
   ],
+  forks: [
+    {
+      from: 8.33, to: 11.3, gap: 19, cpu: 0.5,
+      L: { width: 13, sign: 'jump', ramp: [0.52] },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'lighthouse', every: 190, scale: [0.9, 0.9], from: 0.5 }, { type: 'palm', every: 13, scale: [0.8, 1.1] }, { type: 'rock', every: 19, scale: [0.8, 1.4] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'barrel', at: 7.61, dir: 1 },
+    { type: 'anchor', at: 17.75, dir: 1 },
+  ],
   itemBoxes: [
     { at: 1.8 },
     { at: 6 },
-    { at: 12 },
     { at: 16.4 },
   ],
   coins: [

@@ -2,6 +2,7 @@
 // 座標: yaw=0 で +Z 向き。steer はプラスが右。
 import { CONFIG } from './config.js';
 import { POST } from './track.js';
+import { overlap } from './gimmicks.js';
 
 const P = CONFIG.physics, D = CONFIG.drift, B = CONFIG.boost, R = CONFIG.rescue, I = CONFIG.items;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -90,7 +91,7 @@ export class Kart {
       rescue: null, landTime: 9, hopWait: 0, rev: '', offroad: false, roughTime: 0, spin: 0, slipping: 0, landGrace: 0,
     });
     this.track.locate(this.x, this.z, p.i, this.loc);
-    this.safe = { s, d };
+    this.safe = { s, d, lane: 0 }; this._keepSafe();
     this.savePrev();
   }
 
@@ -142,6 +143,7 @@ export class Kart {
     this.track.locate(this.x, this.z, this.loc.i, this.loc);
     this._walls();
     if (this.track.posts.length) this._posts();
+    if (this.track.gimmicks.list.length) this._gimmicks();
     this._vertical(dt);
 
     const l = this.loc;
@@ -151,10 +153,13 @@ export class Kart {
     }
     // 復帰地点は、道の上を正しい向きで走っているときだけ更新
     if (this.grounded && l.onRoad && l.ramp === 0 && Math.sin(this.yaw) * l.tx + Math.cos(this.yaw) * l.tz > 0) {
-      this.safe.s = l.s; this.safe.d = clamp(l.d, -l.hw * 0.5, l.hw * 0.5);
+      this._keepSafe();
     }
     if (this.y < l.y - R.fallDepth) this.startRescue();
   }
+
+  /** 復帰地点。分かれ道では、いた側の道に戻す */
+  _keepSafe() { const l = this.loc; this.safe.s = l.s; this.safe.lane = l.lane; this.safe.d = clamp(l.d - l.c, -l.b * 0.5, l.b * 0.5); }
 
   // ---------- ロケット(自動で道なりに突き進む) ----------
   startBullet() {
@@ -171,7 +176,7 @@ export class Kart {
     this.bullet -= dt;
     this.boost = 0.3;                                   // 炎と集中線を出し続ける
     this.speed += (this.topSpeed * I.bulletSpeed - this.speed) * (1 - Math.exp(-4 * dt));
-    const p = t.pointAt(l.s + 14, clamp(l.d * 0.7, -4, 4)), want = Math.atan2(p.x - this.x, p.z - this.z) - this.yaw;
+    const p = t.pointAt(l.s + 14, l.c + clamp((l.d - l.c) * 0.7, -4, 4)), want = Math.atan2(p.x - this.x, p.z - this.z) - this.yaw;
     const turn = Math.atan2(Math.sin(want), Math.cos(want));
     this.yaw += turn * (1 - Math.exp(-8 * dt));
     this.steer += (clamp(-turn * 2, -1, 1) - this.steer) * (1 - Math.exp(-6 * dt));
@@ -182,7 +187,7 @@ export class Kart {
     // 坂やすき間でも、道の高さをなめらかにたどる
     if (!l.void) this.y = Math.max(l.y, this.y + (l.y - this.y) * (1 - Math.exp(-9 * dt)));
     this.vy = 0; this.airTime = 0; this.grounded = true; this.offroad = false; this.onRamp = false;
-    if (l.onRoad && !l.void && l.ramp === 0) { this.safe.s = l.s; this.safe.d = clamp(l.d, -l.hw * 0.5, l.hw * 0.5); }
+    if (l.onRoad && !l.void && l.ramp === 0) this._keepSafe();
     if (this.bullet > 0) return;
     if (l.void || l.ramp > 0) { this.bullet = 0.05; return; }     // 落ちる場所では終わらない
     this.bullet = 0;
@@ -319,31 +324,40 @@ export class Kart {
   _walls() {
     const l = this.loc;
     l.outside = false;
-    if (l.edge !== 0) return;
+    if (l.edge !== 0 && !l.gap) return;
     const side = Math.sign(l.d);
     // 斜めを向いているほど、車の角が外へ出る
     const lean = Math.abs(Math.sin(this.yaw) * l.rx + Math.cos(this.yaw) * l.rz), extent = this.halfL * lean + this.halfW * Math.sqrt(Math.max(0, 1 - lean * lean));
+    const isle = this.track.islandHit(l, extent, this.isle ||= {});
+    if (isle) { this._pushWall(isle.dir, isle.over, isle.slope); return; }
+    if (l.edge !== 0) return;
     const limit = Math.max(l.hw * 0.5, l.limit - extent);
     const over = Math.abs(l.d) - limit;
     if (over <= 0) return;
     // 落下区間から壁の外側に回り込んだ場合は、そのまま落とす
     l.outside = over > 2.5 + this.reach;
     if (l.outside) return;
-    this.x -= l.rx * side * over;
-    this.z -= l.rz * side * over;
-    l.d = side * limit;
-    const vn = (this.vx * l.rx + this.vz * l.rz) * side;
+    this._pushWall(side, over, this.track.outerSlope(l.i, side));
+  }
+
+  /** 横の向き side にある壁から over だけ押し戻す。slope は道に対する壁の傾き */
+  _pushWall(side, over, slope = 0) {
+    const l = this.loc, n = Math.hypot(1, slope), rx = (l.rx - l.tx * slope) / n, rz = (l.rz - l.tz * slope) / n, tx = (l.tx + l.rx * slope) / n, tz = (l.tz + l.rz * slope) / n;
+    this.x -= rx * side * over / n;
+    this.z -= rz * side * over / n;
+    l.d -= side * over / (n * n);
+    const vn = (this.vx * rx + this.vz * rz) * side;
     if (vn <= 0) return;
     const v = Math.hypot(this.vx, this.vz);
-    this.vx -= l.rx * side * vn * (1 + P.wallBounce);
-    this.vz -= l.rz * side * vn * (1 + P.wallBounce);
+    this.vx -= rx * side * vn * (1 + P.wallBounce);
+    this.vz -= rz * side * vn * (1 + P.wallBounce);
     const keep = 1 - P.wallFriction * (vn / Math.max(1, v));
     this.vx *= keep; this.vz *= keep;
     // 斜めに当たったら向きを壁沿いに流す(正面衝突では流さない)
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const along = fx * l.tx + fz * l.tz, out = (fx * l.rx + fz * l.rz) * side;
+    const along = fx * tx + fz * tz, out = (fx * rx + fz * rz) * side;
     if (this.speed > 0 && out > 0 && Math.abs(along) > 0.4) {
-      const wall = Math.atan2(l.tx * Math.sign(along), l.tz * Math.sign(along));
+      const wall = Math.atan2(tx * Math.sign(along), tz * Math.sign(along));
       const diff = Math.atan2(Math.sin(wall - this.yaw), Math.cos(wall - this.yaw));
       this.yaw += diff * (vn > 2 ? P.wallAlign : 0.1);
     }
@@ -358,11 +372,12 @@ export class Kart {
   _posts() {
     const p = this.track.postNear(this.x, this.y, this.z, Math.hypot(this.halfL, this.halfW) + POST.radius);
     if (!p) return;
+    const R = p.r || POST.radius;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z;
     const along = dx * fx + dz * fz, across = dx * fz - dz * fx;                      // 車から見た柱の位置(前、横)
     const a = along - clamp(along, -this.halfL, this.halfL), c = across - clamp(across, -this.halfW, this.halfW), gap = Math.hypot(a, c);
     let na, nc, over;                                                                // 柱へ向かう向きと、めり込んだ深さ
-    if (gap > 1e-4) { if (gap >= POST.radius) return; na = a / gap; nc = c / gap; over = POST.radius - gap; } else { na = 0; nc = Math.sign(across) || 1; over = this.halfW - Math.abs(across) + POST.radius; }
+    if (gap > 1e-4) { if (gap >= R) return; na = a / gap; nc = c / gap; over = R - gap; } else { na = 0; nc = Math.sign(across) || 1; over = this.halfW - Math.abs(across) + R; }
     const nx = fx * na + fz * nc, nz = fz * na - fx * nc;
     this.x -= nx * over; this.z -= nz * over;
     this.track.locate(this.x, this.z, this.loc.i, this.loc);
@@ -370,12 +385,48 @@ export class Kart {
     if (vn <= 0) return;
     const keep = 1 - P.wallFriction * (vn / Math.max(1, Math.hypot(this.vx, this.vz)));
     this.vx = (this.vx - nx * vn * (1 + P.wallBounce)) * keep; this.vz = (this.vz - nz * vn * (1 + P.wallBounce)) * keep;
+    if (p.slip) { const w = (this.loc.d < (this.loc.gap ? (this.loc.il + this.loc.ir) / 2 : 0) ? -1 : 1) * CONFIG.gimmick.slip; this.vx += this.loc.rx * w; this.vz += this.loc.rz * w; }      // 正面から当たっても、横へすべって抜けられる
     if (this.speed > 0 && Math.abs(nc) > 0.25) this.yaw -= Math.sign(nc) * Math.min(0.3, vn * 0.02);              // 角がかすったら、柱をよける向きへ流す
     this.speed = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
     if (vn > 5) {
       if (this.drift) this.endDrift(false);
       this.emit('wall', { power: vn, side: Math.sign(nc) || 1 });
     }
+  }
+
+  /** コースの動く仕掛けにぶつかる。無敵ならはじかれるだけで、スピンなどはしない */
+  _gimmicks() {
+    const G = this.track.gimmicks, l = this.loc;
+    if (this.flat) return;
+    const star = this.star > 0;
+    G.near(l.s, this.halfL + 3, (o) => {
+      if (star ? o.half && o.kind !== 'push' && Math.abs(l.d) > l.hw : o.kind !== 'push' && this.guard > 0) return;      // やられた直後は、もう一度は当たらない。無敵でも、道の外では柵との間にはさまないように通す
+      const c = overlap(this, o);
+      if (!c) return;
+      if (o.soft) { if (!star) this._knock(o.kind); return; }          // 火や雷。ぶつからずに通りぬけるが、やられる
+      if (o.crush && !star) this._knock(o.kind);                       // 上から落ちてきた物は、横からぶつからなくてもやられる
+      const { nx, nz, over } = c, closing = (this.vx - o.vx) * nx + (this.vz - o.vz) * nz;
+      this.x -= nx * over; this.z -= nz * over;
+      this.track.locate(this.x, this.z, l.i, l);
+      if (closing <= 0) return;
+      const power = closing + clamp(closing * P.wallBounce, CONFIG.gimmick.toss * 0.4, CONFIG.gimmick.toss);
+      this.vx -= nx * power; this.vz -= nz * power;
+      this.speed = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
+      if (!o.va && !o.vd) { const w = (l.d < o.d ? -1 : 1) * CONFIG.gimmick.slip; this.vx += l.rx * w; this.vz += l.rz * w; }      // 動かない物には引っかからず、横へすべる
+      if (this.drift) this.endDrift(false);
+      this.boost = 0;
+      this.emit('wall', { power: Math.min(40, closing), side: Math.sign(nx * l.rx + nz * l.rz) || 1 });
+      if (o.kind !== 'push') this._knock(o.kind);
+    });
+  }
+
+  /** 仕掛けにやられる。アイテムの攻撃と違い、落としたコインは拾えない */
+  _knock(kind) {
+    if (this.mighty || this.guard > 0 || this.rescue) return;
+    this.loseCoins();
+    this.spinOut(CONFIG.gimmick[kind], kind);
+    this.guard = this.spin + I.guardTime;
+    this.emit('hit', { kind });
   }
 
   // ---------- 高さ ----------
@@ -433,8 +484,8 @@ export class Kart {
     if (r.phase === 'close') {
       this.y -= 30 * dt;                                         // 水面に届くまで落ち続ける
       if (r.t >= R.closeTime) {
-        const { s, d } = this.safe;
-        this.placeAt(s - R.backDistance, d * 0.5);
+        const { s, d, lane } = this.safe;
+        this.placeAt(s - R.backDistance, this.track.laneAt(s - R.backDistance, lane).c + d * 0.5);
         this.rescue = { phase: 'drop', t: 0, ground: this.y };
         this.y += R.dropHeight;
         this.grounded = false;

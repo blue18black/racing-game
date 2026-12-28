@@ -5,6 +5,7 @@ export default {
   name: 'サボテン砂漠',
   theme: 'desert',
   seed: 12,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 2, 19],          // 0 スタート
@@ -53,6 +54,19 @@ export default {
     { at: 12.05, length: 11, height: 3, width: 16 },
     { at: 5.6, length: 7, height: 1.4, width: 7, offset: -5 },
     { at: 18.6, length: 7, height: 1.4, width: 8, offset: 3 },
+  ],
+  forks: [
+    {
+      from: 10.37, to: 12.77, gap: 24, cpu: 0.5,
+      L: { width: 12, sign: 'dash', dash: [0.33, 0.68] },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'mesa', every: 110, scale: [0.72, 0.72], from: 0.95 }, { type: 'redrock', every: 16, scale: [0.8, 1.2] }, { type: 'cactus', every: 12, scale: [0.8, 1.2] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'boulder', at: 8.55, dir: 1 },
+    { type: 'boulder', at: 8.95, dir: -1, phase: 1 },
+    { type: 'train', at: 15.6, dir: 1 },
   ],
   itemBoxes: [{ at: 2.0 }, { at: 7.4 }, { at: 11.0 }, { at: 17.4 }],
   coins: [

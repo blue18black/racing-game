@@ -5,6 +5,7 @@ export default {
   name: 'すなあらし遺跡',
   theme: 'ruins',
   seed: 96,
+  rev: 2,                 // 仕掛けなどを足してタイムが変わったら増やす。タイムアタックの記録を、前の形の分と分ける
 
   points: [
     [0, 0, 3, 18],          // 0 スタート
@@ -54,6 +55,19 @@ export default {
     { at: 13.1, length: 9, height: 2.3, width: 15 },
     { at: 1.95, length: 7, height: 1.4, width: 7, offset: 5 },
     { at: 9.5, length: 7, height: 1.4, width: 7, offset: -4 },
+  ],
+  forks: [
+    {
+      from: 9.1, to: 12.16, gap: 14, cpu: 0.5,
+      L: { width: 14, sign: 'danger', dash: [0.3, 0.62, 0.74] },
+      R: { width: 16, sign: 'wide', dash: [0.68] },
+      decor: [{ type: 'guardian', every: 60, scale: [0.95, 0.95], from: 0.8 }, { type: 'obelisk', every: 21, scale: [0.9, 1.1] }],
+    },
+  ],
+  gimmicks: [
+    { type: 'axe', at: 7.7, dir: 1 },
+    { type: 'pillar', at: 19.44, dir: 1 },
+    { type: 'pillar', at: 10.63, lane: 'L' },
   ],
   itemBoxes: [
     { at: 1.65 },

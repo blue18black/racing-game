@@ -2,10 +2,16 @@
 // 描画には依存しない(見た目は trackMesh.js)。
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { CONFIG } from './config.js';
+import { Gimmicks } from './gimmicks.js';
 
 export const EDGE_WALL = 0;
 export const EDGE_DROP = 1;
 export const CURB_WIDTH = 0.8;
+export const ISLAND_EDGE = 1.2;                 // 分かれ道の間の島で、路面の端から柵までの幅
+export const NOSE = 2.6;                        // 島がこの幅になった所から柵を立てる。その先に丸いクッションを置く
+const CUSHION = 1.1;
+const FAIR = new Set(['box', 'coin']);          // 分かれ道の両方に、必ず同じだけ置く物
+export const CUSHION_BACK = 0.6;               // 柵の始まりより、少し手前に置く
 
 const SPACING = 2;                       // 中心線のサンプル間隔(m)
 const mod = (a, n) => ((a % n) + n) % n;
@@ -19,8 +25,10 @@ export class Track {
     this.def = def;
     this.warnings = [];
     this._sampleCenterline();
+    this._buildForks();
     this._buildEdges();
     this._buildGimmicks();
+    this.gimmicks = new Gimmicks(this);            // 動く仕掛け
     this._validate();
   }
 
@@ -75,6 +83,85 @@ export class Track {
     }
   }
 
+  /**
+   * 分かれ道。道をふくらませて、真ん中に島を置く。中心線は1本のままなので、順位やオンラインの計算は変わらない。
+   * forks: [{ from, to: 点の番号, gap: 島の幅(m), L, R: { width: 道の幅(m), up: 高さ(m), jump: 出口が段差でジャンプになる, sign: 看板の絵 },
+   *     dash, ramp: ダッシュ板、ジャンプ台の場所の一覧(0=入口 1=出口) },
+   *   box, coin: アイテムの箱とコインの場所の一覧。左右の道の両方に同じだけ置く。不公平にならないよう、片方だけには置けない
+   *   cpu: CPUが左を選ぶ割合, hole: 島のかわりに穴, decor: [{ type, every, scale }] 島に置く飾り }]
+   */
+  _buildForks() {
+    const { count, ds } = this, f = () => new Float32Array(count);
+    Object.assign(this, { fork: new Int8Array(count).fill(-1), il: f(), ir: f(), upL: f(), upR: f(), lip: f() });
+    this.forks = (this.def.forks || []).map((o, n) => {
+      const s = this.sAt(o.from), len = mod(this.sAt(o.to) - s, this.length), E = Math.min(o.ease || 50, len * 0.4), wide = (o.L.width + o.R.width + o.gap) / 2;
+      const first = Math.floor(s / ds) - 1, total = Math.ceil(len / ds) + 2, open = (g) => { let k = 0; while (k < total && this.ir[mod(first + k, count)] - this.il[mod(first + k, count)] < g) k++; return k; };
+      for (let k = 0; k <= total; k++) {
+        const i = mod(first + k, count), a = k * ds - ds, e = smooth(Math.min(1, Math.max(0, Math.min(a, len - a) / E))), h0 = this.hw[i], part = (w) => (2 * h0 * w) / (o.L.width + o.R.width);
+        this.fork[i] = n;
+        this.hw[i] = h0 + (wide - h0) * e;
+        this.il[i] = -this.hw[i] + part(o.L.width) + (o.L.width - part(o.L.width)) * e;
+        this.ir[i] = this.hw[i] - part(o.R.width) - (o.R.width - part(o.R.width)) * e;
+      }
+      const nose = open(NOSE), top = open(4);                       // 島の先。柵が始まる所と、門を立てる所
+      for (const [side, up, w] of [[o.L, this.upL, -1], [o.R, this.upR, 1]]) {
+        if (!side.up) continue;
+        const rise = Math.max(26, Math.abs(side.up) * 7) / ds, from = top + 3, to = side.jump ? total - Math.round((E + 30) / ds) : total - top - 3;
+        for (let k = from; k <= to; k++) {
+          const i = mod(first + k, count);
+          up[i] = side.up * smooth(Math.min(1, (k - from) / rise)) * (side.jump ? 1 : smooth(Math.min(1, (to - k) / rise)));
+          if (side.jump && to - k < 5) this.lip[i] = w;
+        }
+      }
+      return { box: [0.4], coin: [0.26, 0.6], ...o, n, s, len, ease: E, nose: mod(first + nose, count), top: mod(first + top, count), end: mod(first + total - nose, count) };
+    });
+  }
+
+  /** 分かれ道の、サンプル i の横位置 d の高さ(中心線から) */
+  upAt(i, d) {
+    if (this.fork[i] < 0) return 0;
+    const a = this.upL[i], b = this.upR[i];
+    if (!a && !b) return 0;
+    const ins = Math.min(ISLAND_EDGE, (this.ir[i] - this.il[i]) / 2), l = this.il[i] + ins, r = this.ir[i] - ins;
+    return d <= l ? a : d >= r ? b : a + ((b - a) * (d - l)) / (r - l);
+  }
+
+  /** 距離 s で、side(-1=左 1=右 0=分かれていない道)の道の、真ん中の横位置 c と幅の半分 b */
+  laneAt(s, side, out = {}) {
+    const i = Math.round(mod(s, this.length) / this.ds) % this.count, h = this.hw[i];
+    if (!side || this.fork[i] < 0) { out.c = 0; out.b = h; return out; }
+    out.b = (side < 0 ? this.il[i] + h : h - this.ir[i]) / 2;
+    out.c = side * (h - out.b);
+    return out;
+  }
+
+  /** s の先 far メートル以内に始まるか、今いる分かれ道 */
+  forkNear(s, far) { return this.forks.find((f) => { const a = mod(f.s - s, this.length); return a < far || this.length - a < f.len; }); }
+
+  /** 横位置の表 a の、道にそった傾き(1m進むと何m横へ動くか) */
+  _slope(a, i) { return (a[(i + 1) % this.count] - a[mod(i - 1, this.count)]) / (2 * this.ds); }
+  /** 外側の柵の傾き。分かれ道の中だけ */
+  outerSlope(i, side) { return this.fork[i] < 0 ? 0 : side * (this._slope(this.hw, i) + this._slope(side < 0 ? this.shL : this.shR, i)); }
+
+  /** 島の柵へのめり込み。extent は車体の半分の幅。{ over: 深さ, dir: 島へ向かう横の向き, slope: 柵の傾き } か null */
+  islandHit(l, extent, out = {}) {
+    if (!l.gap) return null;
+    if (l.gap < NOSE) return null;                                 // 柵のない所では何もしない。島の先はクッション(posts)に当たる
+    const a = l.il + ISLAND_EDGE, b = l.ir - ISLAND_EDGE;
+    out.dir = l.d < (a + b) / 2 ? 1 : -1;
+    out.over = extent + (out.dir > 0 ? l.d - a : b - l.d);
+    out.slope = this._slope(out.dir > 0 ? this.il : this.ir, l.i);
+    return out.over > 0 ? out : null;
+  }
+
+  /** 置く物の一覧 [{ s, d, lane, room: 道の幅, o: データ }]。分かれ道の中は、コース全体の一覧のかわりに、左右の道に書いた物を置く */
+  spots(list, key) {
+    const k = CONFIG.course.widthScale;
+    const main = (list || []).map((o) => ({ o, s: this.sAt(o.at), d: (o.offset || 0) * k, lane: 0 })).filter((v) => !this.forks.some((f) => mod(v.s - f.s + 6, this.length) < f.len + 6));
+    const side = this.forks.flatMap((f) => [[f.L, -1], [f.R, 1]].flatMap(([o, lane]) => (FAIR.has(key) ? f[key] : o[key] || []).map((t) => { const s = mod(f.s + f.len * t, this.length); return { o: key === 'box' ? { count: 3 } : {}, s, d: this.laneAt(s, lane).c, lane }; })));
+    return [...main, ...side].map((v) => ({ ...v, room: this.laneAt(v.s, v.lane).b * 2 }));
+  }
+
   _buildEdges() {
     const { def, count } = this;
     const make = (side) => {
@@ -84,6 +171,7 @@ export class Track {
       for (let i = 0; i < count; i++) {
         for (const r of def.shoulders || []) if (hit(r, i)) width[i] = r.width;
         for (const r of def.edges || []) if (hit(r, i)) type[i] = r.type === 'drop' ? EDGE_DROP : EDGE_WALL;
+        if (this.fork[i] >= 0) type[i] = EDGE_WALL;                 // 分かれ道では、どちらの道からも落ちない
         // 急カーブの内側は、面が裏返らない幅までに抑える
         const c = side === 'R' ? this.curve[i] : -this.curve[i];
         if (c > 0) width[i] = Math.min(width[i], Math.max(CURB_WIDTH + 0.4, 0.8 / c - this.hw[i]));
@@ -110,14 +198,11 @@ export class Track {
 
   _buildGimmicks() {
     const k = CONFIG.course.widthScale;
-    this.dashPanels = (this.def.dashPanels || []).map((p) => ({
-      s: this.sAt(p.at), length: p.length || 5, width: (p.width || 5) * k, d: (p.offset || 0) * k,
-    }));
-    this.ramps = (this.def.ramps || []).map((p) => ({
-      s: this.sAt(p.at), length: p.length || 8, width: (p.width || 10) * k, height: p.height || 1.8, d: (p.offset || 0) * k,
-    }));
+    this.dashPanels = this.spots(this.def.dashPanels, 'dash').map(({ o: p, s, d, room }) => ({ s, d, length: p.length || 5, width: Math.min((p.width || 5) * k, room * 0.7) }));
+    this.ramps = this.spots(this.def.ramps, 'ramp').map(({ o: p, s, d, room }) => ({ s, d, length: p.length || 8, width: Math.min((p.width || 10) * k, room * 0.86), height: p.height || 1.8 }));
     // 橋の縁に立つ柱。ぶつかる。立てる場所は trackMesh.js の placeProps と同じ
     this.posts = [];
+    for (const f of this.forks) for (const [i, turn] of [[f.nose, -1], [f.end, 1]]) { const q = this.pointAt(i * this.ds + turn * CUSHION_BACK, (this.il[i] + this.ir[i]) / 2); this.posts.push({ x: q.x, y: q.base, z: q.z, r: CUSHION, slip: true }); }      // 島の先のクッション
     for (const d of (this.def.decor || []).filter((v) => v.onRoad)) {
       const from = this.sAt(d.from), n = this.def.points.length;
       let len = this.sAt(d.to) - from;
@@ -126,7 +211,7 @@ export class Track {
         if ((d.side === 'L' && side > 0) || (d.side === 'R' && side < 0)) continue;
         for (let s = 0; s < len; s += d.every) {
           const p = this.pointAt(from + s), q = this.pointAt(from + s, side * (p.hw + (side < 0 ? this.shL : this.shR)[p.i] + d.dist[0]));
-          this.posts.push({ x: q.x, y: p.y, z: q.z });
+          this.posts.push({ x: q.x, y: q.y, z: q.z });
         }
       }
     }
@@ -180,7 +265,8 @@ export class Track {
     const L = (a) => a[i] + (a[j] - a[i]) * t;
     out.x = L(this.px) + L(this.rx) * d;
     out.z = L(this.pz) + L(this.rz) * d;
-    out.y = L(this.py) + this.rampHeight(mod(s, this.length), d);
+    out.base = L(this.py) + this.upAt(i, d) * (1 - t) + this.upAt(j, d) * t;      // ジャンプ台を含まない高さ
+    out.y = out.base + this.rampHeight(mod(s, this.length), d);
     out.yaw = Math.atan2(L(this.tx), L(this.tz));
     out.hw = L(this.hw);
     out.i = i;
@@ -216,10 +302,16 @@ export class Track {
     out.limit = out.hw + (out.d < 0 ? L(this.shL) : L(this.shR));
     out.edge = out.d < 0 ? this.edgeL[i] : this.edgeR[i];
     const a = Math.abs(out.d);
-    out.onRoad = a <= out.hw + CURB_WIDTH;
+    out.gap = 0; out.lane = 0; out.c = 0; out.b = out.hw;
+    if (this.fork[i] >= 0) {
+      out.il = L(this.il); out.ir = L(this.ir); out.gap = Math.max(0, out.ir - out.il);
+      if (out.gap > 0.5) { out.lane = out.d < (out.il + out.ir) / 2 ? -1 : 1; out.b = (out.lane < 0 ? out.il + out.hw : out.hw - out.ir) / 2; out.c = out.lane * (out.hw - out.b); }
+    }
+    out.onRoad = a <= out.hw + CURB_WIDTH && !(out.gap && out.d > out.il + CURB_WIDTH && out.d < out.ir - CURB_WIDTH);
     out.void = out.edge === EDGE_DROP && a > out.limit;
     out.ramp = this.rampHeight(out.s, out.d, out.wide);
-    out.y = L(this.py) + out.ramp;
+    out.y = L(this.py) + this.upAt(i, out.d) * (1 - t) + this.upAt(j, out.d) * t + out.ramp;
+    if (out.lane && this.lip[i] === out.lane) out.ramp = Math.max(out.ramp, 0.01);             // 高い道の出口。ジャンプ台と同じにあつかう
     return out;
   }
 

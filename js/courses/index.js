@@ -44,11 +44,12 @@ function flip(def) {
   const other = { L: 'R', R: 'L' };
   const list = (a) => a?.map((o) => {
     const n = { ...o };
-    if (o.side) n.side = other[o.side] || o.side;
-    for (const k of ['offset', 'slide', 'x', 'rot']) if (o[k] !== undefined) n[k] = -o[k];
+    for (const k of ['side', 'lane']) if (o[k]) n[k] = other[o[k]] || o[k];
+    for (const k of ['offset', 'slide', 'x', 'rot', 'dir']) if (o[k] !== undefined) n[k] = -o[k];
     return n;
   });
   const out = { ...def, points: def.points.map(([x, ...rest]) => [-x, ...rest]) };
-  for (const k of ['shoulders', 'edges', 'dashPanels', 'ramps', 'itemBoxes', 'coins', 'decor', 'props']) if (def[k]) out[k] = list(def[k]);
+  for (const k of ['shoulders', 'edges', 'dashPanels', 'ramps', 'itemBoxes', 'coins', 'decor', 'props', 'gimmicks']) if (def[k]) out[k] = list(def[k]);
+  if (def.forks) out.forks = def.forks.map((o) => ({ ...o, L: o.R, R: o.L, cpu: 1 - (o.cpu ?? 0.5) }));
   return out;
 }

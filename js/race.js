@@ -83,6 +83,7 @@ export class Race {
     this.pressedAt = -1;
     this.finishers = [];
     this.messages = [];                 // 画面に出してほしいこと
+    this.track.gimmicks.update(0);
     this.grid(karts, grid);
     if (demo) this.phase = 'race';
     net?.attach(this);
@@ -121,6 +122,7 @@ export class Race {
 
   step(dt, input) {
     this.time += dt;
+    this.track.gimmicks.update(this.time);
     this.net?.before(dt, input);
     if (this.phase === 'count') { this._countdown(input); this.net?.after(); return; }
 
