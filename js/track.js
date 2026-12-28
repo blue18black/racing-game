@@ -11,12 +11,20 @@ export const ISLAND_EDGE = 1.2;                 // 分かれ道の間の島で�
 export const NOSE = 2.6;                        // 島がこの幅になった所から柵を立てる。その先に丸いクッションを置く
 const CUSHION = 1.1;
 const FAIR = new Set(['box', 'coin']);          // 分かれ道の両方に、必ず同じだけ置く物
+export const GATE_AFTER = 8, GATE_OUT = 1.7;     // 入口の門。島の先からの距離と、路面の端から柱までの幅
 export const CUSHION_BACK = 0.6;               // 柵の始まりより、少し手前に置く
 
 const SPACING = 2;                       // 中心線のサンプル間隔(m)
 const mod = (a, n) => ((a % n) + n) % n;
 const smooth = (t) => t * t * (3 - 2 * t);
 
+/** 道をまたぐ大きな飾りの柱 [横, 前後, 半径]。形は props.js と同じ。神殿は、2本の柱のすき間に車の鼻がはまらないよう、間も埋める */
+const COLUMNS = {
+  portico: [-21, -19.5, -18, 18, 19.5, 21].flatMap((x) => [-2.2, 0, 2.2].map((z) => [x, z, 1.15])),
+  castlegate: [[-25, 0, 5], [25, 0, 5]],
+  pylon: [[-17.5, 0, 1.75], [17.5, 0, 1.75]],
+  arch: [[-21, 0, 1.6], [21, 0, 1.6]],
+};
 /** 橋の縁に立つ柱の、太さ(半径)と高さ */
 export const POST = { radius: 0.95, tall: 9.4 };
 
@@ -29,6 +37,7 @@ export class Track {
     this._buildEdges();
     this._buildGimmicks();
     this.gimmicks = new Gimmicks(this);            // 動く仕掛け
+    this._buildSolids();
     this._validate();
   }
 
@@ -217,6 +226,40 @@ export class Track {
     }
   }
 
+  /** 柱と段差。柱は、柵の内側にはみ出している物だけ */
+  _buildSolids() {
+    const add = (x, z, r, hint) => {
+      const l = this.locate(x, z, hint ?? this.nearest(x, z).i);
+      if (Math.abs(l.d) - r < l.limit) this.posts.push({ x, y: l.y, z, r, s: l.s, d: l.d, solid: true });
+    };
+    const beside = (s, d, r) => { const p = this.pointAt(s, d); add(p.x, p.z, r, p.i); };
+    for (const p of this.def.props || []) for (const [x, z, r] of COLUMNS[p.type] || []) { const k = p.scale || 1, c = Math.cos(p.rot || 0), s = Math.sin(p.rot || 0); add(p.x + (x * c + z * s) * k, p.z + (z * c - x * s) * k, r * k); }
+    for (const e of [-1, 1]) beside(0, e * (this.hw[0] + 2.2), 0.95);                                                     // スタートの門
+    for (const f of this.forks) for (const e of [-1, 1]) { const s = f.top * this.ds + GATE_AFTER, q = this.laneAt(s, e); beside(s, q.c + e * (q.b + GATE_OUT), 0.5); }      // 分かれ道の門の、外側の柱
+    for (const g of this.gimmicks.list) {
+      if (g.form === 'cross') for (const e of [-1, 1]) beside(g.s - 5.4, e * (g.hw + 1.1), 0.4);                           // 踏切や信号の柱
+      if (g.form === 'press' && g.lane) beside(g.s, g.c + g.lane * (g.fence + 1.7), 1.6);                                  // 片方の道の仕掛けの台
+    }
+    // 段差。ジャンプ台の裏と横、高い道の出口。下から来た車は壁にぶつかる
+    this.ledges = [];
+    const box = (s0, s1, d, wide, height, low) => { const p = this.pointAt((s0 + s1) / 2, d), y = this.pointAt(low, d).base; this.ledges.push({ s0, s1, d, wide, height, x: p.x, z: p.z, yaw: p.yaw, y: y - 1, h: height + 0.7, half: [wide, (s1 - s0) / 2], rot: 0 }); return this.ledges.at(-1); };
+    for (const r of this.ramps) if (r.height > 0.8) box(r.s + (r.length * 0.7) / r.height, r.s + r.length, r.d, r.width / 2, r.height, r.s + r.length + 0.1).ramp = r;
+    for (const f of this.forks) for (const e of [-1, 1]) for (let i = 0; i < this.count; i++) {
+      const up = e < 0 ? this.upL : this.upR, j = (i + 1) % this.count;
+      if (this.fork[i] === f.n && this.lip[i] === e && this.lip[j] !== e) { const s = (i + 1) * this.ds, q = this.laneAt(s, e); box(s - 4, s, q.c, q.b + 6, up[i], s + 0.1); }
+    }
+  }
+
+  /** 段差の、下から来た車が当たる物を順に渡す。上を走っているか、飛びこえている車には渡さない */
+  ledgesNear(l, y, visit) {
+    for (const o of this.ledges) {
+      const a = mod(l.s - o.s1 + this.length / 2, this.length) - this.length / 2, long = o.s1 - o.s0;
+      if (a > 8 || a < -long - 8) continue;
+      const top = o.ramp ? o.height * Math.min(1, Math.max(0, (a + o.ramp.length) / o.ramp.length)) : a > -this.ds ? o.height : -9;
+      if (y < (o.ramp ? l.y - l.ramp + top - 0.45 : o.y + top)) visit(o);          // 台の高さは、その場の地面から測る(坂道の台もあるため)
+    }
+  }
+
   _validate() {
     const { count, warnings } = this;
     let tight = 0;
@@ -252,10 +295,9 @@ export class Track {
     return (lo + (u - this.u[lo]) / Math.max(1e-6, next - this.u[lo])) * this.ds;
   }
 
-  /** (x, z) から reach の近さにある柱。なければ null */
-  postNear(x, y, z, reach) {
-    for (const p of this.posts) if (Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach && y > p.y - 1.5 && y < p.y + POST.tall) return p;
-    return null;
+  /** (x, z) から reach + 柱の太さ の近さにある柱を順に渡す */
+  postsNear(x, y, z, reach, visit) {
+    for (const p of this.posts) { const far = reach + (p.r || POST.radius); if (Math.abs(p.x - x) < far && Math.abs(p.z - z) < far && y > p.y - 1.5 && y < p.y + POST.tall) visit(p); }
   }
 
   /** 距離s・横位置d の座標と向き */

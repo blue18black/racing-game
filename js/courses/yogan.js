@@ -112,7 +112,7 @@ export default {
     { type: 'volcano', x: -440, z: 240, scale: 1.6, rot: 1 },
     { type: 'volcano', x: 160, z: 240, scale: 1.7, rot: 2 },
     { type: 'castlegate', x: 0, z: 46, y: 5.8, scale: 1, rot: 0 },
-    { type: 'castlegate', x: -276, z: 196, y: 12.3, scale: 0.92, rot: -0.07 },
-    { type: 'castlegate', x: -178, z: -8, y: 8.8, scale: 0.92, rot: 1.45 },
+    { type: 'castlegate', x: -279, z: 195.2, y: 12.3, scale: 0.92, rot: -0.26 },
+    { type: 'castlegate', x: -176.3, z: -2.8, y: 8.8, scale: 0.92, rot: -1.25 },
   ],
 };

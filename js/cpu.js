@@ -71,6 +71,11 @@ export class CpuDriver {
     }
     const room = Math.max(1, way.b - 1.8), keep = (x) => clamp(x, way.c - room, way.c + room);
     d = keep(d);
+    for (const p of t.posts) {                                       // 道にはみ出した柱の内側を通る
+      if (!p.solid || Math.abs(p.d) > l.hw + 1) continue;
+      const a = mod(p.s - l.s + 3, t.length) - 3, in1 = Math.abs(p.d) - p.r - k.halfW - 0.8;
+      if (a < v * 1.6) d = p.d > 0 ? Math.min(d, in1) : Math.max(d, -in1);
+    }
     const dodge = this._dodge(d, v), quick = f ? 16 : dodge === null ? 7 : 12;
     this.targetD += clamp((dodge === null ? d : keep(dodge)) - this.targetD, -quick * dt, quick * dt);
   }
@@ -120,6 +125,7 @@ export class CpuDriver {
       this.onRamp = true;
       if (this.trick && !this.driftDir) o.jumpPressed = true;
     } else { this.onRamp = false; this.trick = false; }
+    if (k.bumped) { k.bumped = false; if (!k.grounded && !k.trickReady && Math.random() < level.trick) o.jumpPressed = true; }
 
     // 壁に向かって動けなくなったら、少し下がってやり直す
     this.stuck = k.speed < 3 && k.grounded && !k.rescue && !k.spin && !this.seen ? this.stuck + dt : 0;

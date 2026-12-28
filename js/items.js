@@ -318,11 +318,15 @@ export class Items {
 
   /** 橋の縁の柱でも跳ね返る */
   _post(s) {
-    const R = 1.6, p = !s.gone && this.track.posts.length && this.track.postNear(s.x, s.y, s.z, R);
-    if (!p) return;
-    const wide = (p.r || POST.radius) + 0.4;
-    const dx = p.x - s.x, dz = p.z - s.z, far = Math.hypot(dx, dz);
-    if (far < wide && far > 1e-4) this._reflect(s, dx / far, dz / far, wide - far);
+    if (s.gone) return;
+    this.track.postsNear(s.x, s.y, s.z, 0.4, (p) => {
+      const wide = (p.r || POST.radius) + 0.4, dx = p.x - s.x, dz = p.z - s.z, far = Math.hypot(dx, dz);
+      if (!s.gone && far < wide && far > 1e-4) this._reflect(s, dx / far, dz / far, wide - far);
+    });
+    if (s.loc.s !== undefined) this.track.ledgesNear(s.loc, s.y, (o) => {                        // 高い道の出口の段差
+      const c = !s.gone && !o.ramp && touch(s.x, s.y, s.z, 0.45, o);
+      if (c) this._reflect(s, c.nx, c.nz, c.over);
+    });
   }
 
   /** 動く仕掛けでも跳ね返る */

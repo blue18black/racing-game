@@ -105,9 +105,9 @@ export default {
     { type: 'column', from: 0, to: 27, side: 'both', every: 19, dist: [1.3, 1.3], scale: [1, 1], onRoad: true },
   ],
   props: [
-    { type: 'portico', x: 0, z: 120, y: 12.3, scale: 0.95, rot: -0.1 },
-    { type: 'portico', x: -314, z: 190, y: 18, scale: 0.92, rot: 0 },
-    { type: 'portico', x: -104, z: -120, y: 12, scale: 0.95, rot: 0.5 },
+    { type: 'portico', x: 6.8, z: 117.9, y: 12.3, scale: 0.95, rot: 0.3 },
+    { type: 'portico', x: -314, z: 190, y: 18, scale: 0.92, rot: 0.06 },
+    { type: 'portico', x: -104, z: -120, y: 12, scale: 0.95, rot: -0.66 },
     { type: 'skyhall', x: 84, z: 104, y: 8, scale: 1.5, rot: 0 },
     { type: 'skyhall', x: -240, z: 196, y: 10, scale: 1.3, rot: 0 },
     { type: 'skyhall', x: -90, z: 120, y: 4, scale: 1.1, rot: 0 },

@@ -16,38 +16,39 @@ const ease = (t) => t * t * (3 - 2 * t);
  * R・L=長さ H=軸の高さ speed=回る速さや進む速さ half=[長さの半分, 幅の半分]
  */
 export const SIZE = {
-  mill: { form: 'rotor', R: 15.2, H: 16.2, blade: 1.3, speed: 0.55, from: 9, kind: 'push' },
-  propeller: { form: 'rotor', R: 15.2, H: 16.2, blade: 1.3, speed: 0.7, from: 9, kind: 'push' },
-  ship: { form: 'swing', L: 15, H: 17.4, swing: 1.0, speed: 1.05, half: 4.2, hull: 1.5, kind: 'spin' },
-  anchor: { form: 'swing', L: 13.6, H: 16.4, swing: 0.95, speed: 1.15, half: 1.9, hull: 1.5, kind: 'spin' },
-  axe: { form: 'swing', L: 13.4, H: 16, swing: 1.05, speed: 1.25, half: 2, hull: 1.5, kind: 'spin' },
-  wreck: { form: 'swing', L: 13.6, H: 16.4, swing: 1.0, speed: 1.1, half: 0, hull: 2.2, kind: 'spin' },
-  bell: { form: 'swing', L: 12.6, H: 16, swing: 0.9, speed: 1.1, half: 0.9, hull: 2.3, kind: 'spin' },
-  container: { form: 'shuttle', half: [4.4, 1.9], tall: 3.75, lift: 0.25, go: 3.6, stop: 0.9, kind: 'spin' },
-  forklift: { form: 'shuttle', half: [3.25, 1.4], tall: 3.4, go: 4.2, stop: 1.1, turn: true, kind: 'spin' },
-  plow: { form: 'shuttle', half: [3.9, 1.9], tall: 3.7, go: 4.4, stop: 1.2, turn: true, kind: 'spin' },
-  ice: { form: 'shuttle', half: [2.6, 2.2], tall: 3.4, go: 3.4, stop: 0.6, kind: 'spin' },
-  statue: { form: 'shuttle', half: [2.3, 2], tall: 5.6, go: 3.8, stop: 0.9, kind: 'spin' },
-  cups: { form: 'cups', orbit: 11.4, r: 3.3, tall: 3, speed: 0.4, count: 4, kind: 'push' },
-  boulder: { form: 'roll', r: 2.1, speed: 9.5, count: 3, hop: 2.6, kind: 'flat' },
-  lavaball: { form: 'roll', r: 2.1, speed: 9.5, count: 3, hop: 2.6, kind: 'flat' },
-  hay: { form: 'roll', r: 1.7, speed: 8, count: 3, hop: 2.4, kind: 'push' },
-  snowball: { form: 'roll', r: 2.2, speed: 8.5, count: 3, hop: 2.4, kind: 'push' },
-  cheese: { form: 'roll', r: 1.9, speed: 9, count: 3, hop: 2.4, kind: 'push' },
-  barrel: { form: 'roll', r: 1.5, speed: 9, count: 4, hop: 2.4, kind: 'push' },
+  mill: { form: 'rotor', R: 15.2, H: 16.2, blade: 1.3, speed: 0.42, from: 9, kind: 'push' },
+  propeller: { form: 'rotor', R: 15.2, H: 16.2, blade: 1.3, speed: 0.5, from: 9, kind: 'push' },
+  ship: { form: 'swing', L: 15, H: 17.4, swing: 1.0, speed: 0.85, half: 4.2, hull: 1.5, kind: 'spin' },
+  anchor: { form: 'swing', L: 13.6, H: 16.4, swing: 0.95, speed: 0.9, half: 1.9, hull: 1.5, kind: 'spin' },
+  axe: { form: 'swing', L: 13.4, H: 16, swing: 1.05, speed: 0.95, half: 2, hull: 1.5, kind: 'spin' },
+  wreck: { form: 'swing', L: 13.6, H: 16.4, swing: 1.0, speed: 0.88, half: 0, hull: 2.2, kind: 'spin' },
+  bell: { form: 'swing', L: 12.6, H: 16, swing: 0.9, speed: 0.88, half: 0.9, hull: 2.3, kind: 'spin' },
+  container: { form: 'shuttle', half: [4.4, 1.9], tall: 3.75, lift: 0.25, go: 4.6, stop: 2.8, kind: 'spin' },
+  forklift: { form: 'shuttle', half: [3.25, 1.4], tall: 3.4, go: 5.2, stop: 2.6, turn: true, kind: 'spin' },
+  plow: { form: 'shuttle', half: [3.9, 1.9], tall: 3.7, go: 5.4, stop: 2.6, turn: true, kind: 'spin' },
+  ice: { form: 'shuttle', half: [2.6, 2.2], tall: 3.4, go: 4.4, stop: 2.4, kind: 'spin' },
+  statue: { form: 'shuttle', half: [2.3, 2], tall: 5.6, go: 4.8, stop: 2.8, kind: 'spin' },
+  cups: { form: 'cups', orbit: 11.4, r: 3.3, tall: 3, speed: 0.3, count: 3, kind: 'push' },
+  boulder: { form: 'roll', r: 2.1, speed: 7.5, count: 2, hop: 2.6, kind: 'flat' },
+  lavaball: { form: 'roll', r: 2.1, speed: 7.5, count: 2, hop: 2.6, kind: 'flat' },
+  hay: { form: 'roll', r: 1.7, speed: 6.5, count: 2, hop: 2.4, kind: 'push' },
+  snowball: { form: 'roll', r: 2.2, speed: 7, count: 2, hop: 2.4, kind: 'push' },
+  cheese: { form: 'roll', r: 1.9, speed: 7.2, count: 2, hop: 2.4, kind: 'push' },
+  barrel: { form: 'roll', r: 1.5, speed: 7.2, count: 3, hop: 2.4, kind: 'push' },
   // cars: 先頭からの距離と長さの半分と高さ。cycle 秒ごとに1回来る。lead: 来る前に知らせる時間
-  train: { form: 'cross', speed: 13, wide: 1.35, cycle: 8, lead: 1.6, kind: 'spin', cars: [[0, 2.9, 3.3], [5.3, 1.9, 2.4], [9.5, 1.9, 2.4]] },
-  coastercar: { form: 'cross', speed: 16, wide: 1.35, cycle: 6.5, lead: 1.6, kind: 'spin', cars: [[0, 1.9, 2.5], [4.3, 1.8, 2.3], [8.4, 1.8, 2.3], [12.5, 1.8, 2.3]] },
-  taxi: { form: 'cross', speed: 13, wide: 1.4, cycle: 8.5, lead: 1.6, kind: 'spin', cars: [[0, 2.5, 2.3], [12, 4.2, 3.5], [25, 2.5, 2.3]] },
+  train: { form: 'cross', speed: 13, wide: 1.35, cycle: 11, lead: 2, kind: 'spin', cars: [[0, 2.9, 3.3], [5.3, 1.9, 2.4], [9.5, 1.9, 2.4]] },
+  coastercar: { form: 'cross', speed: 16, wide: 1.35, cycle: 9.5, lead: 2, kind: 'spin', cars: [[0, 1.9, 2.5], [4.3, 1.8, 2.3], [8.4, 1.8, 2.3], [12.5, 1.8, 2.3]] },
+  taxi: { form: 'cross', speed: 13, wide: 1.4, cycle: 11, lead: 2, kind: 'spin', cars: [[0, 2.5, 2.3], [12, 4.2, 3.5], [25, 2.5, 2.3]] },
   // warn: 出る前に知らせる時間(秒) turn: 出る順番(0〜1周期)。火は、道の左半分と右半分が交代で出るので、いつも片側は安全
+  // bump: 火の穴の岩の大きさ。火が出ていない間は、乗りこえると小さく跳ね、ジャンプアクションができる
   // lanes: 道幅の半分に対する横位置。上がっている→ふるえる→落ちる→止まる→上がる
-  pillar: { form: 'press', half: [2.6, 1.7], tall: 7, up: 8.2, cycle: 4.4, lanes: [-0.62, 0, 0.62], kind: 'flat' },
-  iron: { form: 'press', half: [2.7, 1.7], tall: 3.2, up: 8.4, cycle: 4.2, lanes: [-0.62, 0, 0.62], kind: 'flat' },
-  mallet: { form: 'press', half: [2.4, 1.7], tall: 3, up: 8, cycle: 4.2, lanes: [-0.62, 0, 0.62], kind: 'flat' },
-  icicle: { form: 'press', r: 1.15, tall: 5, up: 9, cycle: 4.4, lanes: [-0.78, -0.4, 0, 0.4, 0.78], sink: true, kind: 'spin' },
-  fire: { form: 'jet', r: 1.7, tall: 9, cycle: 5, on: 1.5, warn: 1.7, at: [[-6, -10.5], [-6, -4], [6, -10.5], [6, -4], [-6, 4], [-6, 10.5], [6, 4], [6, 10.5]], turn: [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5], kind: 'spin' },
-  truck: { form: 'traffic', speed: 13, half: [4.6, 1.6], tall: 4.1, run: 150, count: 4, lanes: [-5.5, 4], kind: 'spin' },
-  cloud: { form: 'bolt', r: 2.3, tall: 9, go: 4.2, stop: 0.3, cycle: 3.6, on: 0.75, warn: 1.4, gap: 8, kind: 'spin' },
+  pillar: { form: 'press', half: [2.6, 1.7], tall: 7, up: 8.2, cycle: 6.2, lanes: [-0.62, 0, 0.62], kind: 'flat' },
+  iron: { form: 'press', half: [2.7, 1.7], tall: 3.2, up: 8.4, cycle: 6.2, lanes: [-0.62, 0, 0.62], kind: 'flat' },
+  mallet: { form: 'press', half: [2.4, 1.7], tall: 3, up: 8, cycle: 6.2, lanes: [-0.62, 0, 0.62], kind: 'flat' },
+  icicle: { form: 'press', r: 1.15, tall: 5, up: 9, cycle: 6.2, lanes: [-0.78, -0.4, 0, 0.4, 0.78], sink: true, kind: 'spin' },
+  fire: { form: 'jet', r: 1.5, tall: 9, cycle: 8, on: 1.3, warn: 2, bump: 2.4, at: [[-6, -10.5], [-6, -4], [6, -10.5], [6, -4], [-6, 4], [-6, 10.5], [6, 4], [6, 10.5]], turn: [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5], kind: 'spin' },
+  truck: { form: 'traffic', speed: 13, half: [4.6, 1.6], tall: 4.1, run: 150, count: 3, lanes: [-5.5, 4], kind: 'spin' },
+  cloud: { form: 'bolt', r: 2.3, tall: 9, go: 5.2, stop: 0.6, cycle: 5.4, on: 0.65, warn: 1.8, gap: 8, kind: 'spin' },
 };
 /** 道の外の、転がる物が出てくる所までの余り */
 export const OUTSIDE = 9;
@@ -66,8 +67,9 @@ export function pressAt(g, t, i) {
   if (u < 0.24) return [1, false, 0, 0];
   if (u < 0.56) return [1, false, (u - 0.24) / 0.32, 0];
   if (u < 0.61) return [1 - ((u - 0.56) / 0.05) ** 2, true, 1, 0];
-  if (u < 0.8) return [0, false, 0, 0];
-  return Z.sink ? [0, false, 0, (u - 0.8) / 0.2] : [ease((u - 0.8) / 0.2), false, 0, 0];
+  if (u < 0.72) return [0, false, 0, 0];
+  if (u >= 0.92) return Z.sink ? [0, false, 0, 1] : [1, false, 0, 0];
+  return Z.sink ? [0, false, 0, (u - 0.72) / 0.2] : [ease((u - 0.72) / 0.2), false, 0, 0];
 }
 /** ふき出す火や雷。[強さ0〜1, 出るまでの知らせ0〜1(0なら安全)] */
 export function burst(g, t, i) {
@@ -146,7 +148,17 @@ export class Gimmicks {
       const reach = ({ cups: Z.orbit + Z.r, jet: 11, traffic: Z.run + 12, bolt: Z.gap / 2 + 3 }[Z.form] ?? Z.half?.[1] ?? Z.r ?? Z.blade ?? 2) + 6;
       return { type: o.type, form: Z.form, s, x: p.x, z: p.z, d: (o.offset || 0) * CONFIG.course.widthScale, dir: o.dir || 1, look: o.look, phase: o.phase || 0, lane, c: q.c, hw: q.b, lanes: lane ? [-0.5, 0.5] : Z.lanes, fence: lane ? q.b + 1.2 : p.hw + Math.min(track.shL[p.i], track.shR[p.i]), reach, live: [] };
     });
+    for (const g of this.list) g.bumps = SIZE[g.type].bump ? SIZE[g.type].at.map(([a, d]) => track.pointAt(g.s + a, g.c + g.dir * d)) : [];
     this.update(0);
+  }
+
+  /** 車 k の前 far メートルまでに、乗りこえられる岩があるか */
+  bumpAhead(k, far) {
+    const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+    return this.list.some((g) => g.bumps.some((p) => {
+      const dx = p.x - k.x, dz = p.z - k.z, along = dx * fx + dz * fz;
+      return along > 0 && along < far + SIZE[g.type].bump && Math.abs(dx * fz - dz * fx) < SIZE[g.type].bump && Math.abs(p.y - k.y) < 2;
+    }));
   }
 
   update(time) { this.time = time; for (const g of this.list) this.shapes(g, time, g.live); }

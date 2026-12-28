@@ -3,7 +3,7 @@ import {
   BoxGeometry, CanvasTexture, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CUSHION_BACK } from './track.js';
+import { CUSHION_BACK, GATE_AFTER, GATE_OUT } from './track.js';
 import { FINE } from './models.js';
 import { atDetail, part } from './shapes.js';
 
@@ -45,7 +45,7 @@ export function makeForks(track) {
     for (const k of [-1, 1]) plate(post, (cache[`a${k}`] ||= face(k < 0 ? BLUE : ORANGE, arrow(k), 256, 160)), 2.9, 1.9, -k * 1.6, 4.2, 0.35 + 0.42 - 0.13, k * 0.35);
     // それぞれの道の入口の門
     for (const [k, side, color] of [[-1, f.L, BLUE], [1, f.R, ORANGE]]) {
-      const at = st + 8, q = track.laneAt(at, k), w = q.b + 0.75, H = 7.6;
+      const at = st + GATE_AFTER, q = track.laneAt(at, k), w = q.b + GATE_OUT, H = 7.6;
       const gate = stand(build(() => [
         [-1, 1].map((e) => [Array.from({ length: 6 }, (_, n) => cyl(0.38, 0.38, H / 6, n & 1 ? 0xffffff : color, [e * w, (n + 0.5) * (H / 6), 0])), cyl(0.55, 0.75, 0.5, DARK, [e * w, 0.25, 0]), part(new SphereGeometry(0.55, 16, 12), YELLOW, [e * w, H + 0.5, 0])]),
         box(w * 2 + 0.6, 0.7, 0.7, color, [0, H, 0]), box(5.2, 3.3, 0.5, DARK, [0, H + 0.7, 0]),

@@ -143,7 +143,8 @@ export class Kart {
     this.track.locate(this.x, this.z, this.loc.i, this.loc);
     this._walls();
     if (this.track.posts.length) this._posts();
-    if (this.track.gimmicks.list.length) this._gimmicks();
+    this._ledges();
+    if (this.track.gimmicks.list.length) { this._gimmicks(); this._bump(); }
     this._vertical(dt);
 
     const l = this.loc;
@@ -199,7 +200,7 @@ export class Kart {
   // ---------- ジャンプ ----------
   _jump() {
     if (this.grounded) {
-      if (this.loc.ramp > 0) { this.trickBuffer = B.trickBefore; return; }   // ジャンプ台の上ではアクションの予約
+      if (this.loc.ramp > 0 || (!this.drift && this.speed > B.bumpSpeed && this.track.gimmicks.bumpAhead(this, this.speed * 0.25))) { this.trickBuffer = B.trickBefore; return; }   // ジャンプ台の上と、火の穴の岩のすぐ手前ではアクションの予約
       // 着地と同時に押したら、すぐには跳ねず、ハンドルが入るのを少し待つ
       if (!this.drift && this.landTime < D.landWindow && this.speed > D.minSpeed) { this.hopWait = D.landSteerWait; return; }
       this._hop();
@@ -369,9 +370,8 @@ export class Kart {
   }
 
   /** 橋の縁の柱にぶつかる。車体の箱と、丸い柱 */
-  _posts() {
-    const p = this.track.postNear(this.x, this.y, this.z, Math.hypot(this.halfL, this.halfW) + POST.radius);
-    if (!p) return;
+  _posts() { this.track.postsNear(this.x, this.y, this.z, Math.hypot(this.halfL, this.halfW), (p) => this._post(p)); }
+  _post(p) {
     const R = p.r || POST.radius;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z;
     const along = dx * fx + dz * fz, across = dx * fz - dz * fx;                      // 車から見た柱の位置(前、横)
@@ -386,12 +386,37 @@ export class Kart {
     const keep = 1 - P.wallFriction * (vn / Math.max(1, Math.hypot(this.vx, this.vz)));
     this.vx = (this.vx - nx * vn * (1 + P.wallBounce)) * keep; this.vz = (this.vz - nz * vn * (1 + P.wallBounce)) * keep;
     if (p.slip) { const w = (this.loc.d < (this.loc.gap ? (this.loc.il + this.loc.ir) / 2 : 0) ? -1 : 1) * CONFIG.gimmick.slip; this.vx += this.loc.rx * w; this.vz += this.loc.rz * w; }      // 正面から当たっても、横へすべって抜けられる
+    if (p.solid && na > 0.3) {                                                         // 前から当たったら、道の内側へすべる。止まりかけたら、向きも内側へ変えて抜けられるようにする
+      const side = Math.sign(this.loc.c - p.d) || 1, w = side * CONFIG.gimmick.slip, l = this.loc;
+      const f = Math.sign(-nz * l.rx + nx * l.rz) || 1;                                  // 柱の面にそった、内側への向き
+      this.vx -= nz * f * w; this.vz += nx * f * w;
+      if (this.speed < 12) this.yaw -= side * (fx * l.tx + fz * l.tz < 0 ? -1 : 1) * 0.07;
+    }
     if (this.speed > 0 && Math.abs(nc) > 0.25) this.yaw -= Math.sign(nc) * Math.min(0.3, vn * 0.02);              // 角がかすったら、柱をよける向きへ流す
     this.speed = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
     if (vn > 5) {
       if (this.drift) this.endDrift(false);
       this.emit('wall', { power: vn, side: Math.sign(nc) || 1 });
     }
+  }
+
+  /** ジャンプ台の裏や横、高い道の出口の段差。下から来たら壁になる */
+  _ledges() {
+    const l = this.loc;
+    let low = false;
+    this.track.ledgesNear(l, this.y, (o) => {
+      if (o.ramp && !this.onRamp && Math.abs(l.d - o.d) < o.wide + l.wide) low = true;
+      const c = overlap(this, o);
+      if (!c) return;
+      const { nx, nz, over } = c, vn = this.vx * nx + this.vz * nz;
+      this.x -= nx * over; this.z -= nz * over;
+      this.track.locate(this.x, this.z, this.loc.i, this.loc);
+      if (vn <= 0) return;
+      this.vx -= nx * vn * (1 + P.wallBounce); this.vz -= nz * vn * (1 + P.wallBounce);
+      this.speed = this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
+      if (vn > 5) { if (this.drift) this.endDrift(false); this.emit('wall', { power: vn, side: Math.sign(nx * this.loc.rx + nz * this.loc.rz) || 1 }); }
+    });
+    if (l.ramp > 0.02 && low) { l.y -= l.ramp; l.ramp = 0; }                                   // 台に乗れるのは、低い側から来た時だけ。角にかすっても持ち上げない
   }
 
   /** コースの動く仕掛けにぶつかる。無敵ならはじかれるだけで、スピンなどはしない */
@@ -418,6 +443,14 @@ export class Kart {
       this.emit('wall', { power: Math.min(40, closing), side: Math.sign(nx * l.rx + nz * l.rz) || 1 });
       if (o.kind !== 'push') this._knock(o.kind);
     });
+  }
+
+  /** 火の穴の岩を乗りこえると、小さく跳ねる。ジャンプ台と同じく、アクションができる */
+  _bump() {
+    if (!this.grounded || this.speed < B.bumpSpeed || !this.track.gimmicks.bumpAhead(this, 0.6)) return;
+    this.vy = B.bumpJump; this.grounded = false; this.airTime = 0; this.rampAir = this.bumped = true;
+    this.emit('ramp');
+    if (this.trickBuffer > 0) this._startTrick();
   }
 
   /** 仕掛けにやられる。アイテムの攻撃と違い、落としたコインは拾えない */

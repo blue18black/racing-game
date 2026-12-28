@@ -157,6 +157,7 @@ export const CONFIG = {
     trickTime: 0.8,         // ジャンプアクションの着地加速
     trickBefore: 0.35,      // ジャンプ台で早めに押しても受け付ける時間
     trickAfter: 0.3,        // 飛び出した後に押しても受け付ける時間
+    bumpSpeed: 9, bumpJump: 6.4,   // 火の穴の岩で跳ねるのに必要な速さと、跳ねる強さ
     trickSpeed: 0.1,        // 最高速のこの割合より遅いと、アクションは出ない
   },
 
