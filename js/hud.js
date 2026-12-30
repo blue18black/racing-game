@@ -191,6 +191,7 @@ export class Hud {
     const wrong = laps.wrongWay;
     if (this.cache.wrong !== wrong) { this.cache.wrong = wrong; $('wrongWay').hidden = !wrong; }
 
+    if ((this.turn = !this.turn)) return;                            // コースの地図は、2コマに1回だけ描き直す
     const g = this.ctx, c = g.canvas, d = this.dpr;
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(this.bg, 0, 0);

@@ -180,7 +180,7 @@ export class NetRace {
   /** 1コマに1回呼ぶ。間隔をあけて送る */
   flush() {
     const now = performance.now(), race = this.race;
-    if (this.closed || !race || now - this.sentAt < (this.host ? N.hostEvery : N.playerEvery)) return;
+    if (this.closed || !race || now - this.sentAt < (this.host ? N.hostEvery * (1 + Math.max(0, this.link.others.size - 3) * 0.1) : N.playerEvery)) return;          // 人数が多いほど、ホストは少し間をあける
     this.sentAt = now;
     if (this.outKarts.length || this.outItems.length) {
       this.link.send({ k: 'ev', n: this.number, c: tidy(this.outKarts), i: tidy(this.outItems) });

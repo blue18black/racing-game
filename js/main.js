@@ -19,6 +19,7 @@ import { Flow } from './flow.js';
 import { runModelViewer, runThumbs } from './debug.js';
 import { allowInstall } from './install.js';
 import { autoFullscreen } from './fullscreen.js';
+import { keepScale } from './zoom.js';
 import { startTuning } from './tune.js';
 import { THEMES } from './themes.js';
 
@@ -28,6 +29,7 @@ const G = CONFIG.graphics, STEP = CONFIG.physics.step;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function boot() {
+  keepScale();
   const debug = params.get('debug');
   const renderer = new WebGLRenderer({ canvas: $('view'), antialias: G.antialias, powerPreference: 'high-performance', alpha: debug === 'thumbs' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap; renderer.shadowMap.autoUpdate = false;
@@ -238,20 +240,25 @@ async function boot() {
     renderer.shadowMap.needsUpdate = true;
   }));
   resize();
-  let frames = 0, span = 0, before = null, hold = 0, slow = 0;    // before = 解像度を下げる前の状態、slow = 遅い状態が続いた回数
+  let frames = 0, span = 0, before = null, hold = 0, slow = 0, fine = 0, tries = 2;    // before = 解像度を下げる前の状態、slow = 遅い状態が続いた回数
   const watchFps = (dt) => {
-    if (dt > 0.2) return;                      // タブ切り替えなどは無視
+    if (dt > 0.7) return;                      // タブ切り替えなどは無視
     frames++; span += dt;
     if (span < 2) return;
     const fps = frames / span;
     game.fps = fps;
     if (hold > 0) hold--;
     // 解像度を下げても速くならないなら、原因は別にある。ぼやけるだけ損なので戻し、しばらく触らない
-    else if (before && fps < before.fps * 1.05) { ratio = before.ratio; before = null; hold = 20; slow = 0; LOD.level = 2; resize(); }
+    else if (before && fps < before.fps * 1.05) { ratio = before.ratio; before = null; hold = 20; slow = 0; resize(); }
     // ぼやけさせる前に、まず飾りの細かさを下げる
-    else if (fps < G.lowerFps && LOD.level > 0) { if (++slow > 1) { LOD.level--; slow = 0; } }
-    else if (fps < G.lowerFps && ratio > G.minPixelRatio) { before = { fps, ratio }; ratio = Math.max(G.minPixelRatio, ratio * 0.85); resize(); }
-    else { before = null; slow = 0; }
+    else if (fps < G.lowerFps && LOD.level > 0) { if (++slow > 1 || fps < 38) { LOD.level--; slow = 0; } }
+    else if (fps < G.lowerFps && ratio > G.minPixelRatio) { before = { fps, ratio }; ratio = Math.max(G.minPixelRatio, ratio * (fps < 38 ? 0.72 : 0.85)); resize(); }
+    else {
+      before = null; slow = 0;
+      // 一時的に重かっただけなら、飾りの細かさを戻す。戻してまた重くなる端末では、くり返さない
+      fine = fps > G.targetFps ? fine + 1 : 0;
+      if (fine > 8 && LOD.level < 2 && tries > 0) { LOD.level++; tries--; fine = 0; }
+    }
     frames = span = 0;
   };
 

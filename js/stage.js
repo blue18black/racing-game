@@ -2,8 +2,8 @@
 import { Scene } from 'three';
 import { THEMES } from './themes.js';
 import { Track } from './track.js';
-import { buildTrackScene } from './trackMesh.js';
-import { loadCar, setFar } from './models.js';
+import { LOD, buildTrackScene } from './trackMesh.js';
+import { FINE, loadCar, setFar } from './models.js';
 import { Kart } from './kart.js';
 import { KartView } from './kartView.js';
 import { Particles, Party, SkidMarks, Sparks, SpeedLines } from './effects.js';
@@ -54,10 +54,14 @@ export class Stage {
   update(dt, alpha, time, step, camera, height, aspect, boost) {
     const p = camera.position;
     this.splashed = false;             // 自分が水に落ちたコマだけ true
+    // 細かい形で描く車は、近い順に決まった台数まで。8台が集まっても重くならない
+    const edge = [12, 19, 26][LOD.level], most = (FINE ? [2, 4, 8] : [1, 2, 4])[LOD.level], gap = this.karts.map((k, i) => Math.hypot(k.x - p.x, k.z - p.z) + (this.views[i].car.far ? 3 : 0));
+    const last = gap.slice(1).sort((a, b) => a - b)[most - 1] ?? Infinity;
+    const look = camera.matrixWorld.elements, ahead = (k) => (p.x - k.x) * look[8] + (p.y - k.y) * look[9] + (p.z - k.z) * look[10];      // カメラの向きに何m先か
     this.karts.forEach((k, i) => {
       const away = Math.hypot(k.x - p.x, k.z - p.z);
-      setFar(this.views[i].car, away > (this.views[i].car.far ? 26 : 29));
-      this.views[i].update(dt, alpha, time, away < 45, away < 18 ? 1 : 0.4);
+      setFar(this.views[i].car, i > 0 && (gap[i] > edge + 3 || gap[i] > last));          // 自分の車は、いつも細かい形
+      this.views[i].update(dt, alpha, time, away < 45, away < 18 ? 1 : 0.4, !i || ahead(k) > -9);
       if (!i) this.splashed = k.events.some((e) => e.type === 'splash');
       k.events.length = 0;
     });
@@ -85,10 +89,10 @@ export class Stage {
     renderer.render(this.scene, camera);
     this.world.setDetail({ x: 1e5, z: 1e5 });                           // 遠く用の軽い形も
     renderer.render(this.scene, camera);
-    this.world.setDetail(camera.position);
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
     for (const o of counts) o.count = 0;
+    this.world.setDetail(camera.position, true);
   }
 
   dispose() {

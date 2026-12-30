@@ -86,8 +86,9 @@ export class KartView {
     scene.add(this.group, this.shadow, this.drone);
   }
 
-  /** alpha は物理計算の1刻みの間のどこか(0〜1) */
-  update(dt, alpha, time, near = true, detail = 1) {
+  /** alpha は物理計算の1刻みの間のどこか(0〜1)。seen=false は、カメラの後ろにいて映らない車。体や車輪は動かさない */
+  update(dt, alpha, time, near = true, detail = 1, seen = true) {
+    if (this.seen !== seen) { this.seen = this.group.visible = seen; if (seen) delete this.group.updateMatrixWorld; else this.group.updateMatrixWorld = () => {}; }
     this.detail = detail;              // 少し離れた車は火花を減らす
     this.near = near;                  // 遠くの車は粒を出さない
     const k = this.kart, p = k.prev, l = k.loc;
@@ -95,7 +96,7 @@ export class KartView {
     this.yaw = lerpAngle(p.yaw, k.yaw, alpha);
 
     // 地面の傾きに合わせる
-    if (k.grounded) {
+    if (k.grounded && seen) {
       const t = k.track, a = { wide: l.wide }, hint = l.i;
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), e = Math.max(0.6, this.halfL * 0.7);
       const y1 = t.locate(k.x + fx * e, k.z + fz * e, hint, a).y, y0 = t.locate(k.x - fx * e, k.z - fz * e, hint, a).y;
@@ -128,13 +129,13 @@ export class KartView {
     this.body.scale.set(wide, (1 + sq) * (1 - 0.88 * this.flat), wide);
     this.scale = damp(this.scale, k.mini > 0 ? CONFIG.items.miniScale : 1, 8, dt);
     this.group.scale.setScalar(this.scale);
-    this.group.updateMatrixWorld();
+    if (seen) this.group.updateMatrixWorld(); else this.group.updateWorldMatrix(true, false);
 
     // ドリフト中の前輪は逆ハンドル
-    animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed > 0.5 ? this.revSpeed * dt : 0,
+    if (seen) animateCar(this.car, k.speed * dt, k.drift ? k.steer * 0.6 - k.drift * 0.5 : k.steer, time, Math.min(1, Math.max(0, k.speed / k.maxSpeed)), this.revSpeed > 0.5 ? this.revSpeed * dt : 0,
       { dt, air: !k.grounded, drift: k.drift, height: Math.max(0, this.pos.y - l.y), live: near });
     if (this.car.rig) this._rider(k);
-    if (this.flat > 0.01 || this.flapping) {                       // ペタンコの車輪は、薄い板になってパタパタ回る
+    if (seen && (this.flat > 0.01 || this.flapping)) {                       // ペタンコの車輪は、薄い板になってパタパタ回る
       this.flapping = this.flat > 0.01;
       this.flap = (this.flap || 0) + dt * 15;
       flattenWheels(this.car, this.flapping ? this.flat : 0, this.body.scale.y, this.flap);

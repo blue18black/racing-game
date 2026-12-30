@@ -336,9 +336,9 @@ const BUILD = {
     v.box = new Group(); at.add(v.box);
     if (g.type === 'container') {
       gate(crane);
-      const m = mesh(make(() => [PROPS.container.make()]), v.box); m.position.y = Z.lift; m.scale.setScalar(1.33);
+      const m = mesh(make(() => [PROPS.container.make()]), v.box); m.position.y = Z.lift; m.scale.set(1.33 * (Z.half[0] / 4.4), 1.33, 1.33);
       m.material = new MeshLambertMaterial({ vertexColors: true, color: g.dir > 0 ? 0xffc53d : 0x43c08a });
-      mesh(make(() => [...[-2.6, 2.6].map((x) => box(0.12, 9, 0.12, 0x39435a, [x, 7.5, 0])), box(6, 0.35, 0.8, 0x39435a, [0, 4.1, 0]), box(6.4, 0.9, 3, 0xffd93b, [0, 11.4, 0])]), v.box);
+      mesh(make(() => [...[-1.8, 1.8].map((x) => box(0.12, 9, 0.12, 0x39435a, [x, 7.5, 0])), box(4.3, 0.35, 0.8, 0x39435a, [0, 4.1, 0]), box(4.6, 0.9, 3, 0xffd93b, [0, 11.4, 0])]), v.box);
     } else { const m = add(g.type, v.box); if (g.type === 'forklift') m.scale.setScalar(1.3); m.castShadow = true; }
     if (g.type === 'statue') gate((q) => [box(q.hw * 2 + 1, 0.05, 1.1, 0xcfc7b4, [0, 0.02, 0]), box(q.hw * 2 + 1, 0.07, 0.3, 0xffc84a, [0, 0.02, 0])]);       // 動く道すじ
     v.shades = [shade(Z.half[0] + 0.2, Z.half[1] + 0.4)];

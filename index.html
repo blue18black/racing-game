@@ -28,6 +28,8 @@
   :root { --ink:#141f42; --night:#0b1533; --glass:rgba(11,20,50,.8); --gold:linear-gradient(#ffe25a,#ffbf1f); --yellow:#ffd93b; --red:#ff4b4b; --slot:clamp(106px,26vmin,212px); --blue:#2f6bff;
     --safe-l:max(18px,env(safe-area-inset-left)); --safe-r:max(18px,env(safe-area-inset-right)); --safe-b:max(16px,env(safe-area-inset-bottom)); }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+  html,body,body * { touch-action:pan-x pan-y; } .zoomed, .zoomed * { touch-action:auto !important; }
+  #zoomTip { position:fixed; left:0; top:0; z-index:20; transform-origin:0 0; padding:8px 16px; border-radius:99px; background:rgba(7,14,38,.88); color:#fff; font-size:15px; white-space:nowrap; pointer-events:none; } #zoomTip[hidden] { display:none; }
   html,body { height:100%; overflow:hidden; overscroll-behavior:none; background:#7cc8ff; color:#fff; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
     font-family:var(--text); font-weight:900; }
   h1, h2, .stat, #message, #wrongWay, #loadTitle, #loadText { font-family:var(--title); font-weight:900; }

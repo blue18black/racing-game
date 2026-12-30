@@ -23,7 +23,7 @@ export const SIZE = {
   axe: { form: 'swing', L: 13.4, H: 16, swing: 1.05, speed: 0.95, half: 2, hull: 1.5, kind: 'spin' },
   wreck: { form: 'swing', L: 13.6, H: 16.4, swing: 1.0, speed: 0.88, half: 0, hull: 2.2, kind: 'spin' },
   bell: { form: 'swing', L: 12.6, H: 16, swing: 0.9, speed: 0.88, half: 0.9, hull: 2.3, kind: 'spin' },
-  container: { form: 'shuttle', half: [4.4, 1.9], tall: 3.75, lift: 0.25, go: 4.6, stop: 2.8, kind: 'spin' },
+  container: { form: 'shuttle', half: [3, 1.9], tall: 3.75, lift: 0.25, go: 4.6, stop: 2.8, kind: 'spin' },
   forklift: { form: 'shuttle', half: [3.25, 1.4], tall: 3.4, go: 5.2, stop: 2.6, turn: true, kind: 'spin' },
   plow: { form: 'shuttle', half: [3.9, 1.9], tall: 3.7, go: 5.4, stop: 2.6, turn: true, kind: 'spin' },
   ice: { form: 'shuttle', half: [2.6, 2.2], tall: 3.4, go: 4.4, stop: 2.4, kind: 'spin' },

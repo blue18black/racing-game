@@ -8,7 +8,10 @@ import { formatTime } from './race.js';
 import { save } from './save.js';
 import { cupArt, h, mapSvg, photoOf } from './ui.js';
 
-const N = CONFIG.net, VERSION = 4;
+// 画面の大きさ。毎コマ読むと、そのたびに画面の配置を計算し直すことになるので、変わったときだけ読む
+let W = innerWidth, H = innerHeight;
+addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
+const N = CONFIG.net, VERSION = 5;
 const CLASS = { 50: '50cc', 100: '100cc', 150: '150cc', mirror: 'ミラー' };
 const ERRORS = {
   offline: 'つながりませんでした。インターネットの接続を確かめて、もう一度お試しください',
@@ -362,8 +365,9 @@ export class Online {
       if (!e.human) { if (el) { el.remove(); this.tags.delete(e.gid); } continue; }
       if (!el) { el = h('div.tag', {}, e.name); $('tags').append(el); this.tags.set(e.gid, el); }
       const v = views[e.index], d = camera.position.distanceTo(v.pos), p = V.set(v.pos.x, v.pos.y + e.kart.tall + 0.9, v.pos.z).project(camera), on = p.z < 1 && d < 75 && Math.abs(p.x) < 1.1;
-      el.style.opacity = on ? Math.min(1, (75 - d) / 15) : 0;
-      if (on) el.style.transform = `translate(${((p.x + 1) / 2) * innerWidth}px,${((1 - p.y) / 2) * innerHeight}px) translate(-50%,-100%) scale(${Math.max(0.6, Math.min(1, 14 / d)).toFixed(3)})`;
+      if (on || el.shown !== false) el.style.opacity = on ? Math.min(1, (75 - d) / 15).toFixed(2) : 0;
+      el.shown = on;
+      if (on) el.style.transform = `translate(${(((p.x + 1) / 2) * W).toFixed(1)}px,${(((1 - p.y) / 2) * H).toFixed(1)}px) translate(-50%,-100%) scale(${Math.max(0.6, Math.min(1, 14 / d)).toFixed(3)})`;
     }
   }
 }

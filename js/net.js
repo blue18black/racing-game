@@ -23,6 +23,13 @@ const open = async (id) => {
   });
 };
 
+/** 遅れたら捨ててよいものを送る線。つながった線の中に、もう1本通す(別につなぐと、引き合わせの手間が2倍になる) */
+function lane(c) {
+  const d = c.peerConnection.createDataChannel('fast', { negotiated: true, id: 20, ordered: false, maxRetransmits: 0 });
+  d.binaryType = 'arraybuffer';
+  return { dataChannel: d, get open() { return d.readyState === 'open'; }, send: (v) => d.send(v), close: () => d.close() };
+}
+
 export class Link {
   /** on = { message(id, データ), fast(id, ArrayBuffer), left(id), closed() }。id はホストから見た相手の番号。相手がホストなら 0 */
   constructor(peer, host, on) {
@@ -55,15 +62,24 @@ export class Link {
     const link = new Link(peer, false, on), o = { heard: performance.now() };
     link.code = code;
     try {
-      await new Promise((ok, ng) => {
-        let n = 0;
-        const timer = setTimeout(() => ng(new Error('blocked')), 20000);
-        setTimeout(() => { if (n < 2) Link.exists(code).then((found) => { if (found === false && n < 2) { clearTimeout(timer); ng(new Error('nobody')); } }); }, 4000);       // 返事がないときは、部屋があるかを聞き直す
-        peer.on('error', (e) => { if (e.type === 'peer-unavailable') { clearTimeout(timer); ng(new Error('nobody')); } });
-        o.sure = peer.connect(to, { label: 'sure', reliable: true, serialization: 'json' });
-        o.fast = peer.connect(to, { label: 'fast', reliable: false, serialization: 'raw' });
-        for (const c of [o.sure, o.fast]) { c.on('open', () => { if (++n === 2) { clearTimeout(timer); ok(); } }); c.on('error', () => {}); }
+      o.sure = await new Promise((ok, ng) => {
+        const tries = [], timers = [];
+        let done = false, asked = false;
+        const end = (c, error) => {
+          if (done) return;
+          done = true; timers.forEach(clearTimeout);
+          for (const t of tries) if (t !== c) try { t.close(); } catch { /* 開いていない */ }
+          if (c) ok(c); else ng(new Error(error));
+        };
+        // 一度に何人も入ると、引き合わせの返事が届かないことがある。つながるまで、少しずらしてやり直す
+        const knock = () => { const c = peer.connect(to, { label: 'sure', reliable: true, serialization: 'json' }); if (!c) return; tries.push(c); c.on('open', () => end(c)); c.on('error', () => {}); };
+        const ask = () => { if (asked || done) return; asked = true; Link.exists(code).then((found) => { asked = false; if (found === false) end(null, 'nobody'); }); };
+        knock();
+        for (const ms of [4500, 9500, 15000]) timers.push(setTimeout(knock, ms + Math.random() * 1200));
+        timers.push(setTimeout(ask, 3000), setTimeout(() => end(null, 'blocked'), 24000));
+        peer.on('error', (e) => { if (e.type === 'peer-unavailable') ask(); });          // 混んでいるだけでも出ることがあるので、本当に部屋がないかを聞き直す
       });
+      o.fast = lane(o.sure);
     } catch (e) { link.close(); throw e; }
     o.heard = performance.now();
     link.others.set(0, o);
@@ -82,7 +98,7 @@ export class Link {
         if (peers.closed) { peer.destroy(); return; }
         peers.push(peer);
         peer.on('error', (e) => { if (e.type === 'peer-unavailable') end(false); });
-        const c = peer.connect(PREFIX + code, { label: 'sure', reliable: true, serialization: 'json' });
+        const c = peer.connect(PREFIX + code, { label: 'ask', reliable: true, serialization: 'json' });
         c.on('open', () => end(true)); c.on('error', () => {});
       };
       for (const ms of [0, 3500, 7500, 12000]) timers.push(setTimeout(ask, ms));       // 中継所は、部屋がなくても返事をしないことがある。返事がなければ聞き直す
@@ -93,7 +109,8 @@ export class Link {
   _accept(c) {
     const now = performance.now();
     this.knocks = (this.knocks || []).filter((t) => now - t < 10000);
-    if (this.knocks.push(now) > 40) { c.close(); return; }          // 短い間に続けて押しかけてきたら、受け付けない
+    if (this.knocks.push(now) > 80) { c.close(); return; }          // 短い間に続けて押しかけてきたら、受け付けない
+    if (c.label !== 'sure') { c.on('open', () => setTimeout(() => c.close(), c.label === 'ask' ? 500 : UNKNOWN)); c.on('error', () => {}); return; }          // 部屋があるかを確かめに来ただけ。席は使わない
     let id = this.byPeer.get(c.peer), o = this.others.get(id);
     if (!o) {
       if (this.others.size >= 12) { c.close(); return; }          // いたずらで大量につながれないようにする
@@ -101,24 +118,25 @@ export class Link {
       const mine = id;
       setTimeout(() => { if (!this.others.get(mine)?.known) this._gone(mine); }, UNKNOWN);          // つないだまま名乗らない相手に、席をふさがせない
     }
-    const label = c.label === 'fast' ? 'fast' : 'sure';
-    if (o[label]) { c.close(); return; }                          // 1人につき、線は2本だけ
-    o[label] = c;
-    this._listen(id, o, c);
+    if (o.sure?.open) { c.close(); return; }                      // 1人につき、線は1本だけ
+    const old = o.sure;
+    o.sure = c;                                                   // つながらずにやり直してきたら、新しいほうを使う
+    try { old?.close(); } catch { /* 開いていない */ }
+    c.on('open', () => { if (o.sure !== c || this.closed) return; o.fast = lane(c); this._listen(id, o); });
+    c.on('close', () => { if (o.sure === c) this._gone(id); });
+    c.on('error', () => {});
   }
 
-  _listen(id, o, only) {
-    for (const c of only ? [only] : [o.sure, o.fast]) {
-      c.on('data', (d) => {
-        o.heard = performance.now();
-        if (!this._room(id, o)) return;
-        try {
-          if (c.label === 'fast') this._fast(id, d); else if (d && typeof d === 'object' && !Array.isArray(d)) this.on.message(id, d);
-        } catch (e) { console.warn('届いたデータを読めませんでした', e); }                        // 1つ壊れていても、ゲームは止めない
-      });
-      c.on('close', () => this._gone(id));
-      c.on('error', () => {});
-    }
+  _listen(id, o) {
+    const hear = (use) => (d) => {
+      o.heard = performance.now();
+      if (!this._room(id, o)) return;
+      try { use(d); } catch (e) { console.warn('届いたデータを読めませんでした', e); }                        // 1つ壊れていても、ゲームは止めない
+    };
+    const fast = hear((d) => this._fast(id, d));
+    o.fast.dataChannel.onmessage = (e) => fast(e.data);
+    o.sure.on('data', hear((d) => { if (d && typeof d === 'object' && !Array.isArray(d)) this.on.message(id, d); }));
+    if (!this.isHost) o.sure.on('close', () => this._gone(id));
   }
 
   /** 送りすぎていないか。ふつうに遊ぶと1秒に40くらい。続けて大量に送ってくる相手とは、線を切る */
@@ -148,7 +166,8 @@ export class Link {
   }
 
   _ping() { const o = this.others.get(0); if (o) this._raw(o, JSON.stringify({ c: performance.now(), r: Math.round(this.rtt) })); }
-  _raw(o, d) { const c = o.fast; if (c?.open && (c.dataChannel?.bufferedAmount || 0) < 60000) try { c.send(d); } catch { /* 閉じる途中 */ } }
+  /** 前に送った分がまだ出ていないときは、送らずに捨てる。ためると、遅れた位置ばかりが届くようになる */
+  _raw(o, d) { const c = o.fast; if (c?.open && (c.dataChannel?.bufferedAmount || 0) < 3000) try { c.send(d); } catch { /* 閉じる途中 */ } }
 
   _beat() {
     if (!this.isHost) this._ping(); 

@@ -86,8 +86,9 @@ export function buildTrackScene(scene, track, theme) {
   scene.add(root);
   for (const s of spinners) scene.add(s.mesh);
   /** 近くは細かい形、遠くは軽い形にする。at がなければ全部細かくする */
-  const setDetail = (at) => {
+  const setDetail = (at, force) => {
     for (const l of lods) {
+      if (l.spots) { sortByDistance(l, at, force); continue; }
       const c = l.mesh.boundingSphere, d = at ? Math.hypot(c.center.x - at.x, c.center.z - at.z) - c.radius : 0, now = l.mesh.geometry, k = !at || LOD.level ? 1 : 0.35;
       l.mesh.geometry = l.top && (!at || LOD.level > 1) && d < l.close + (now === l.top ? 6 : 0) ? l.top : d < l.reach * k + (now === l.near ? 8 : 0) ? l.near : l.far;
     }
@@ -104,6 +105,32 @@ export function buildTrackScene(scene, track, theme) {
 }
 
 /** コース全体の影を、始める前に1回だけ描いておく */
+/** 同じ飾りの集まりを、1つずつの距離で、細かい形の組と軽い形の組に分ける。meshes = [軽い, 細かい, 一番細かい(PCだけ)] */
+function sortByDistance(l, at, force) {
+  const { meshes, spots, matrices, colors, rank } = l, c = l.sphere, full = LOD.level > 1, k = LOD.level ? 1 : 0.35;
+  const from = at ? Math.hypot(c.center.x - at.x, c.center.z - at.z) - c.radius : 0;
+  if (at && !force && l.allFar && from > l.reach) return;
+  let changed = !!force;
+  spots.forEach((s, i) => {
+    const d = at ? Math.hypot(s.x - at.x, s.z - at.z) - s.r : 0, was = rank[i];
+    const now = meshes[2] && (!at || full) && d < l.close + (was === 2 ? 4 : 0) ? 2 : d < l.reach * (at ? k : 1) + (was === 1 ? 4 : 0) ? 1 : 0;
+    if (now !== was) { rank[i] = now; changed = true; }
+  });
+  l.allFar = !rank.some((r) => r);
+  if (!changed) return;
+  meshes.forEach((m, r) => {
+    if (!m) return;
+    let n = 0;
+    for (let i = 0; i < rank.length; i++) if (rank[i] === r) {
+      m.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), n * 16);
+      if (colors) m.instanceColor.array.set(colors.subarray(i * 3, i * 3 + 3), n * 3);
+      n++;
+    }
+    m.count = n; m.visible = n > 0;
+    m.instanceMatrix.needsUpdate = true; if (colors) m.instanceColor.needsUpdate = true;
+  });
+}
+
 function castShadows(sun, track, dir) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = 0; i < track.count; i++) { x0 = Math.min(x0, track.px[i]); x1 = Math.max(x1, track.px[i]); z0 = Math.min(z0, track.pz[i]); z1 = Math.max(z1, track.pz[i]); }
@@ -802,9 +829,23 @@ function placeProps(root, track, theme, terrain, rand, lods) {
       const big = near.boundingSphere.radius > 14, reach = big ? 220 : FINE ? 100 : 12, close = big ? 90 : 25;                    // 大きな物は、遠くからでも細かく
       mesh.computeBoundingSphere();
       mesh.userData.type = type;
-      if (!sky) { mesh.castShadow = mesh.receiveShadow = true; lods.push({ mesh, top, near, far, close, reach }); }
       root.add(mesh);
-      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); lods.push({ mesh: g, top: topGlow, near: nearGlow, far: farGlow, close, reach }); }
+      // 近い物だけを細かく描けるよう、同じ場所に、細かい形の組も用意しておく
+      const split = (base, shapes) => {
+        const meshes = shapes.map((g, i) => {
+          if (!i || !g) return i ? null : base;
+          const m = new InstancedMesh(g, base.material, items.length);
+          if (base.instanceColor) m.setColorAt(0, c);
+          m.boundingSphere = base.boundingSphere; m.castShadow = base.castShadow; m.receiveShadow = base.receiveShadow; m.userData.type = type; m.count = 0; m.visible = false;
+          root.add(m);
+          return m;
+        });
+        const size = near.boundingSphere.radius;
+        lods.push({ mesh: base, top: shapes[2], near: shapes[1], far: shapes[0], close, reach: FINE || big ? reach : 40, meshes, sphere: base.boundingSphere, rank: new Uint8Array(items.length), allFar: true,
+          spots: items.map((s) => ({ x: s.x, z: s.z, r: size * s.scale })), matrices: base.instanceMatrix.array.slice(), colors: base.instanceColor?.array.slice() });
+      };
+      if (!sky) { mesh.castShadow = mesh.receiveShadow = true; split(mesh, [far, near, top]); }
+      if (lights) { const g = new InstancedMesh(lights, lightMat, items.length); g.instanceMatrix.copy(mesh.instanceMatrix); g.computeBoundingSphere(); root.add(g); split(g, [farGlow, nearGlow, topGlow]); }
     }
   }
   return spinners;
