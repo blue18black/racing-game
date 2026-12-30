@@ -1,8 +1,12 @@
 # ポリゴンカート
 
-**▶ 今すぐ遊ぶ: https://polygon-kart.pages.dev/**
+<img src="img/app/192.png" width="96" alt="ポリゴンカート のアイコン">
 
-(前のURL https://blue18black.github.io/racing-game/ でも遊べます。トロフィーやタイムの記録は、URLごとに別です)
+https://polygon-kart.pages.dev/
+
+https://blue18black.github.io/racing-game/
+
+トロフィーやタイムの記録は、URLごとに別です。
 
 ブラウザで遊べる3Dカートレースゲームです。Three.js と素の JavaScript だけで作っていて、ビルドは不要です。
 
